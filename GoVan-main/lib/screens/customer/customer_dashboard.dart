@@ -246,7 +246,7 @@ class BookRideScreen extends StatelessWidget {
     {"from": "Market", "to": "University", "price": 35, "time": "7:00 PM"},
   ];
 
-  const BookRideScreen({super.key});
+  BookRideScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -402,7 +402,7 @@ class AvailableRoutesScreen extends StatelessWidget {
     {"name": "Suburban Route", "stops": 10, "time": "60 min", "price": 80},
   ];
 
-  const AvailableRoutesScreen({super.key});
+  AvailableRoutesScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
