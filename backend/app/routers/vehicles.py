@@ -1,5 +1,7 @@
+from collections import defaultdict
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -28,6 +30,10 @@ def _vehicle_occupied_capacity(db: Session, vehicle: models.Vehicle) -> int:
     return db.query(models.Booking).filter(
         models.Booking.route_id.in_(route_ids),
         models.Booking.status == "confirmed",
+        or_(
+            models.Booking.is_synthetic.is_(False),
+            and_(models.Booking.trip_id.is_not(None), models.Booking.service_date.is_not(None)),
+        ),
     ).count()
 
 
@@ -41,24 +47,57 @@ def _vehicle_is_on_route(db: Session, vehicle: models.Vehicle) -> bool:
     ).first() is not None
 
 
+def _enrich_vehicles(db: Session, vehicles: list[models.Vehicle]):
+    if not vehicles:
+        return vehicles
+    vehicle_ids = [vehicle.id for vehicle in vehicles]
+    route_rows = db.query(models.Route.id, models.Route.vehicle_id).filter(
+        models.Route.vehicle_id.in_(vehicle_ids)
+    ).all()
+    routes_by_vehicle = defaultdict(list)
+    route_to_vehicle = {}
+    for route_id, vehicle_id in route_rows:
+        routes_by_vehicle[vehicle_id].append(route_id)
+        route_to_vehicle[route_id] = vehicle_id
+    route_ids = list(route_to_vehicle)
+    occupancy_by_route = dict(db.query(models.Booking.route_id, func.count(models.Booking.id)).filter(
+        models.Booking.route_id.in_(route_ids or [-1]),
+        models.Booking.status == "confirmed",
+        or_(
+            models.Booking.is_synthetic.is_(False),
+            and_(models.Booking.trip_id.is_not(None), models.Booking.service_date.is_not(None)),
+        ),
+    ).group_by(models.Booking.route_id).all())
+    active_route_ids = {route_id for (route_id,) in db.query(models.Trip.route_id).filter(
+        models.Trip.route_id.in_(route_ids or [-1]), models.Trip.status == "active"
+    ).distinct().all()}
+    for vehicle in vehicles:
+        occupied = sum(occupancy_by_route.get(route_id, 0) for route_id in routes_by_vehicle[vehicle.id])
+        vehicle.occupied_capacity = occupied
+        vehicle.available_capacity = max((vehicle.capacity or 0) - occupied, 0)
+        vehicle.on_route = any(route_id in active_route_ids for route_id in routes_by_vehicle[vehicle.id])
+    return vehicles
+
+
 def _enrich_vehicle(db: Session, vehicle: models.Vehicle) -> models.Vehicle:
-    occupied = _vehicle_occupied_capacity(db, vehicle)
-    vehicle.occupied_capacity = occupied
-    vehicle.available_capacity = max((vehicle.capacity or 0) - occupied, 0)
-    vehicle.on_route = _vehicle_is_on_route(db, vehicle)
-    return vehicle
+    return _enrich_vehicles(db, [vehicle])[0]
 
 
-@router.get("/", response_model=List[schemas.VehicleOut])
-def list_vehicles(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    vehicles = scope_organization_query(db.query(models.Vehicle), models.Vehicle, user).all()
-    return [_enrich_vehicle(db, v) for v in vehicles]
+@router.get("/", response_model=List[schemas.VehicleOut], summary="List authorized vehicles")
+def list_vehicles(
+    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db), user: models.User = Depends(get_current_user),
+):
+    vehicles = scope_organization_query(db.query(models.Vehicle), models.Vehicle, user).order_by(
+        models.Vehicle.id
+    ).offset(offset).limit(limit).all()
+    return _enrich_vehicles(db, vehicles)
 
 
 @router.get("/summary", response_model=schemas.FleetSummary)
 def fleet_summary(db: Session = Depends(get_db), admin: models.User = Depends(require_organization_manager())):
     vehicles = scope_organization_query(db.query(models.Vehicle), models.Vehicle, admin).all()
-    enriched = [_enrich_vehicle(db, v) for v in vehicles]
+    enriched = _enrich_vehicles(db, vehicles)
 
     on_route = sum(1 for v in enriched if v.on_route)
     idle = sum(1 for v in enriched if not v.on_route and v.status == "idle")

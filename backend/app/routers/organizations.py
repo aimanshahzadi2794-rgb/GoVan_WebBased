@@ -1,6 +1,6 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -15,13 +15,14 @@ from ..deps import (
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
 
-@router.get("/", response_model=List[schemas.OrganizationOut])
+@router.get("/", response_model=List[schemas.OrganizationOut], summary="List organizations in scope")
 def list_organizations(
+    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: models.User = Depends(require_organization_manager()),
 ):
     query = scope_organization_query(db.query(models.Organization), models.Organization, user)
-    return query.order_by(models.Organization.name).all()
+    return query.order_by(models.Organization.name, models.Organization.id).offset(offset).limit(limit).all()
 
 
 @router.post("/", response_model=schemas.OrganizationOut, status_code=201)

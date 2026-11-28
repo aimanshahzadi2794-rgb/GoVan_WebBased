@@ -1,0 +1,79 @@
+{
+  "mappings": 112414,
+  "source_payload_rows": 112372,
+  "unresolved_source_rows": 0,
+  "mapping_counts": [
+    [
+      "booking",
+      "bookings",
+      1000
+    ],
+    [
+      "driver",
+      "users",
+      20
+    ],
+    [
+      "gps",
+      "trip_locations",
+      100000
+    ],
+    [
+      "label",
+      "trip_labels",
+      5000
+    ],
+    [
+      "operator",
+      "organizations",
+      10
+    ],
+    [
+      "parent",
+      "users",
+      500
+    ],
+    [
+      "route",
+      "routes",
+      40
+    ],
+    [
+      "school",
+      "schools",
+      42
+    ],
+    [
+      "school_org",
+      "organizations",
+      42
+    ],
+    [
+      "stop",
+      "stops",
+      240
+    ],
+    [
+      "student",
+      "users",
+      500
+    ],
+    [
+      "trip",
+      "trips",
+      5000
+    ],
+    [
+      "vehicle",
+      "vehicles",
+      20
+    ]
+  ],
+  "dangling_mappings": [],
+  "foreign_key_check": [],
+  "integrity_check": [
+    [
+      "ok"
+    ]
+  ]
+}

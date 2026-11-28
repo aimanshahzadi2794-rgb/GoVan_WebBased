@@ -1,8 +1,9 @@
+import re
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from .. import models, schemas
 from ..database import get_db
@@ -31,7 +32,21 @@ def _enrich(route: models.Route, confirmed_bookings: int = 0) -> models.Route:
     Use road-network metrics from a configured OSRM-compatible service,
     falling back to Haversine distance with an explicit source label.
     """
-    distance, duration, geometry, source, routing_duration, traffic_scenario = route_metrics(route.stops)
+    detail = route.dataset_detail
+    if detail is not None:
+        # Dataset route estimates are static source data, never live traffic.
+        distance = detail.distance_km
+        duration = detail.estimated_duration_minutes
+        # Preserve the legacy geometry coordinate order [latitude, longitude].
+        geometry = [
+            [point["latitude"], point["longitude"]]
+            for point in _parse_wkt_linestring(detail.geometry_wkt)
+        ]
+        source = detail.data_source
+        routing_duration = detail.estimated_duration_minutes
+        traffic_scenario = None
+    else:
+        distance, duration, geometry, source, routing_duration, traffic_scenario = route_metrics(route.stops)
     route.distance_km = distance
     route.estimated_duration_min = duration
     route.geometry = geometry
@@ -49,22 +64,104 @@ def _enrich(route: models.Route, confirmed_bookings: int = 0) -> models.Route:
     return route
 
 
-@router.get("/", response_model=List[schemas.RouteOut])
+def _parse_wkt_linestring(wkt: str):
+    """Return WGS84 points as [{longitude, latitude}, ...] from route WKT."""
+    match = re.fullmatch(r"\s*LINESTRING\s*\((.*)\)\s*", wkt, flags=re.IGNORECASE)
+    if not match:
+        return []
+    points = []
+    try:
+        for item in match.group(1).split(","):
+            longitude, latitude, *_ = (float(v) for v in item.strip().split())
+            if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
+                return []
+            points.append({"longitude": longitude, "latitude": latitude})
+    except (ValueError, TypeError):
+        return []
+    return points
+
+
+def _route_response(route: models.Route, confirmed_bookings: int = 0):
+    _enrich(route, confirmed_bookings)
+    detail = route.dataset_detail
+    stops = []
+    for stop in route.stops:
+        stop_detail = stop.dataset_detail if route.is_synthetic else None
+        stops.append({
+            "id": stop.id, "name": stop.name, "lat": stop.lat, "lng": stop.lng, "sequence": stop.sequence,
+            "estimated_arrival_time": stop_detail.estimated_arrival_time if stop_detail else None,
+            "estimated_departure_time": stop_detail.estimated_departure_time if stop_detail else None,
+            "is_simulated": bool(stop_detail and route.is_synthetic),
+            "simulated_boarding_count": stop_detail.simulated_boarding_count if stop_detail else None,
+            "simulated_dropoff_count": stop_detail.simulated_dropoff_count if stop_detail else None,
+            "data_source": stop_detail.data_source if stop_detail else None,
+        })
+    return {
+        "id": route.id, "name": route.name, "stops": stops,
+        "pickup_time": route.pickup_time, "drop_time": route.drop_time,
+        "vehicle_id": route.vehicle_id, "days_of_week": route.days_of_week or [],
+        "valid_from": route.valid_from, "valid_to": route.valid_to,
+        "organization_id": route.organization_id,
+        "vehicle_capacity": route.vehicle.capacity if route.vehicle else None,
+        "confirmed_bookings": confirmed_bookings, "seats_left": route.seats_left,
+        "distance_km": route.distance_km, "estimated_duration_min": route.estimated_duration_min,
+        "geometry": route.geometry, "routing_source": route.routing_source,
+        "routing_duration_min": route.routing_duration_min, "traffic_scenario": route.traffic_scenario,
+        "route_geometry_wgs84": _parse_wkt_linestring(detail.geometry_wkt) if detail else [],
+        "route_geometry_source": detail.data_source if detail else None,
+        "route_geometry_crs": "EPSG:4326",
+        "route_status": detail.route_status if detail else None,
+        "trip_class": detail.trip_class if detail else None,
+        "route_data_source": detail.data_source if detail else None,
+        "is_synthetic": route.is_synthetic,
+    }
+
+
+def _confirmed_booking_counts(db: Session, route_ids: list[int]):
+    if not route_ids:
+        return {}
+    return dict(db.query(models.Booking.route_id, func.count(models.Booking.id)).filter(
+        models.Booking.route_id.in_(route_ids),
+        models.Booking.status == "confirmed",
+        (models.Booking.is_synthetic.is_(False))
+        | ((models.Booking.trip_id.is_not(None)) & (models.Booking.service_date.is_not(None))),
+    ).group_by(models.Booking.route_id).all())
+
+
+@router.get("/", response_model=List[schemas.RouteOut], summary="List routes")
 def list_routes(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     user: models.User = Depends(get_current_user),
 ):
-    routes = scope_organization_query(db.query(models.Route), models.Route, user).all()
-    confirmed_counts = dict(
-        db.query(models.Booking.route_id, func.count(models.Booking.id))
-        .filter(models.Booking.status == "confirmed")
-        .group_by(models.Booking.route_id)
-        .all()
-    )
+    routes = scope_organization_query(db.query(models.Route), models.Route, user).options(
+        joinedload(models.Route.vehicle),
+        joinedload(models.Route.dataset_detail),
+        selectinload(models.Route.stops).joinedload(models.Stop.dataset_detail),
+    ).order_by(models.Route.id).offset(offset).limit(limit).all()
+    confirmed_counts = _confirmed_booking_counts(db, [route.id for route in routes])
     return [
-        _enrich(route, confirmed_counts.get(route.id, 0))
+        _route_response(route, confirmed_counts.get(route.id, 0))
         for route in routes
     ]
+
+
+@router.get("/{route_id}", response_model=schemas.RouteOut, summary="Get route and stops")
+def get_route(
+    route_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    route = scope_organization_query(db.query(models.Route), models.Route, user).filter(
+        models.Route.id == route_id
+    ).options(
+        joinedload(models.Route.vehicle), joinedload(models.Route.dataset_detail),
+        selectinload(models.Route.stops).joinedload(models.Stop.dataset_detail),
+    ).first()
+    if route is None:
+        raise HTTPException(status_code=404, detail="Route not found")
+    return _route_response(route, _confirmed_booking_counts(db, [route.id]).get(route.id, 0))
 
 
 @router.post("/", response_model=schemas.RouteOut, status_code=201)

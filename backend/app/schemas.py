@@ -44,7 +44,9 @@ class DriverProfileUpdate(BaseModel):
 class UserOut(BaseModel):
     id: int
     name: str
-    email: EmailStr
+    # Read output must also represent non-routable .invalid synthetic identities.
+    # Public registration/request schemas still validate real EmailStr inputs.
+    email: str
     role: UserRole
     is_active: bool
     created_at: datetime
@@ -53,6 +55,9 @@ class UserOut(BaseModel):
     phone: Optional[str] = None
     license_expiry: Optional[date] = None
     organization_id: Optional[int] = None
+    is_synthetic: bool = False
+    dataset_license_status: Optional[str] = None
+    dataset_availability_status: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -76,6 +81,53 @@ class GuardianPassengerOut(BaseModel):
     name: str
     email: EmailStr
     relationship: str
+
+
+class SchoolOut(BaseModel):
+    id: int
+    name: str
+    area: str
+    latitude: float
+    longitude: float
+    is_synthetic: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SchoolPageOut(BaseModel):
+    items: List[SchoolOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class StudentTransportProfileOut(BaseModel):
+    student_id: int
+    student_name: str
+    school: SchoolOut
+    pickup_latitude: float
+    pickup_longitude: float
+    pickup_area: str
+    destination_latitude: float
+    destination_longitude: float
+    destination_area: str
+    preferred_pickup_time: str
+    preferred_dropoff_time: str
+    student_status: str
+    assigned_operator_id: int
+    assigned_operator_name: str
+    assigned_vehicle_id: int
+    assigned_vehicle_plate: str
+    assigned_route_id: int
+    assigned_route_name: str
+    is_synthetic: bool
+
+
+class StudentTransportProfilePageOut(BaseModel):
+    items: List[StudentTransportProfileOut]
+    total: int
+    limit: int
+    offset: int
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -118,6 +170,10 @@ class OrganizationOut(BaseModel):
     contact_email: Optional[EmailStr]
     is_active: bool
     created_at: datetime
+    is_synthetic: bool = False
+    verification_status: Optional[str] = None
+    service_areas: List[str] = Field(default_factory=list)
+    subscription_plan: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -179,6 +235,9 @@ class VehicleOut(BaseModel):
     occupied_capacity: int = 0
     available_capacity: int = 0
     organization_id: Optional[int] = None
+    is_synthetic: bool = False
+    source_status: Optional[str] = None
+    source_available_seats: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -221,6 +280,12 @@ class StopOut(BaseModel):
     lat: float
     lng: float
     sequence: int
+    estimated_arrival_time: Optional[str] = None
+    estimated_departure_time: Optional[str] = None
+    is_simulated: bool = False
+    simulated_boarding_count: Optional[int] = None
+    simulated_dropoff_count: Optional[int] = None
+    data_source: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -266,6 +331,12 @@ class RouteUpdate(BaseModel):
         return self
 
 
+class Wgs84CoordinateOut(BaseModel):
+    """Structured WGS84 point; longitude/latitude order follows RFC 7946."""
+    longitude: float
+    latitude: float
+
+
 class RouteOut(BaseModel):
     id: int
     name: str
@@ -286,6 +357,13 @@ class RouteOut(BaseModel):
     routing_source: str = "straight_line"
     routing_duration_min: Optional[int] = None
     traffic_scenario: Optional[str] = None
+    route_geometry_wgs84: List["Wgs84CoordinateOut"] = Field(default_factory=list)
+    route_geometry_source: Optional[str] = None
+    route_geometry_crs: str = "EPSG:4326"
+    route_status: Optional[str] = None
+    trip_class: Optional[str] = None
+    route_data_source: Optional[str] = None
+    is_synthetic: bool = False
     model_config = ConfigDict(from_attributes=True)
 
 
@@ -294,18 +372,20 @@ class RouteOut(BaseModel):
 class TripCreate(BaseModel):
     route_id: int
     driver_id: int
+    service_date: Optional[date] = None
 
 
 class LocationUpdate(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
-    accuracy: Optional[float] = None     
+    accuracy: Optional[float] = None
 
 
 class TripOut(BaseModel):
     id: int
     route_id: int
     driver_id: int
+    service_date: Optional[date] = None
     status: str
     created_at: Optional[datetime] = None
     started_at: Optional[datetime]
@@ -314,6 +394,16 @@ class TripOut(BaseModel):
     last_lng: Optional[float]
     last_accuracy: Optional[float] = None
     last_location_at: Optional[datetime]
+    is_simulated: bool = False
+    scheduled_start_at: Optional[datetime] = None
+    simulated_actual_start_at: Optional[datetime] = None
+    simulated_actual_arrival_at: Optional[datetime] = None
+    simulation_data_source: Optional[str] = None
+    label_duration_minutes: Optional[float] = None
+    label_delay_minutes: Optional[float] = None
+    label_route_distance_km: Optional[float] = None
+    label_peak_period: Optional[bool] = None
+    label_day_of_week: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -358,9 +448,21 @@ class ReportSummaryOut(BaseModel):
 
 
 class TripLocationOut(BaseModel):
+    id: int
+    trip_id: int
     lat: float
     lng: float
     recorded_at: datetime
+    speed_kmh: Optional[float] = None
+    heading: Optional[float] = None
+    road_segment_id: Optional[str] = None
+    distance_remaining_km: Optional[float] = None
+    is_simulated: bool = False
+    operational_started_at: Optional[datetime] = None
+    operational_ended_at: Optional[datetime] = None
+    scheduled_start_at: Optional[datetime] = None
+    simulated_actual_start_at: Optional[datetime] = None
+    simulated_actual_arrival_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -386,6 +488,34 @@ class BookingCreate(BaseModel):
     dropoff_stop_id: Optional[int] = None
 
 
+class BookingRequestCreate(BaseModel):
+    # Guardians must submit the linked student's ID. Passenger requests are
+    # always bound to the authenticated user and may omit student_id.
+    student_id: Optional[int] = None
+    route_id: int
+    service_date: date
+    boarding_stop_id: int
+    dropoff_stop_id: int
+
+
+class BookingDecision(BaseModel):
+    trip_id: Optional[int] = None
+    service_date: Optional[date] = None
+    rejection_reason: Optional[str] = None
+
+
+class DriverBookingOut(BaseModel):
+    booking_id: int
+    trip_id: int
+    student_id: int
+    student_name: str
+    boarding_stop_id: Optional[int]
+    boarding_stop_name: Optional[str]
+    dropoff_stop_id: Optional[int]
+    dropoff_stop_name: Optional[str]
+    status: str
+
+
 class BookingOut(BaseModel):
     id: int
     passenger_id: int
@@ -396,7 +526,20 @@ class BookingOut(BaseModel):
     dropoff_stop_id: Optional[int] = None
     dropoff_stop_name: Optional[str] = None
     status: str
-    created_at: datetime
+    created_at: Optional[datetime]
+    requested_by_user_id: Optional[int] = None
+    trip_id: Optional[int] = None
+    service_date: Optional[date] = None
+    schedule_time: Optional[str] = None
+    requested_pickup: Optional[str] = None
+    requested_dropoff: Optional[str] = None
+    source_status: Optional[str] = None
+    is_synthetic: bool = False
+    decision_at: Optional[datetime] = None
+    approved_by_user_id: Optional[int] = None
+    rejection_reason: Optional[str] = None
+    completed_at: Optional[datetime] = None
+    allocation_state: Literal["unallocated", "partially_allocated", "scheduled", "legacy_route"] = "unallocated"
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -404,6 +547,7 @@ class BookingOut(BaseModel):
 class ActiveTripForPassengerOut(BaseModel):
     id: int
     route_id: int
+    service_date: Optional[date] = None
     route_name: str
     driver_id: int
     driver_name: str

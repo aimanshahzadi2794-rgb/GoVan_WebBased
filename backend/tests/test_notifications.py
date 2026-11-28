@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta, timezone
 
 from app import models
 from app.notification_service import notify_if_trip_delayed
-from .conftest import TestingSessionLocal, register_and_login
+from .conftest import TestingSessionLocal, mark_legacy_booking_confirmed, register_and_login
 
 
 def test_trip_notifications_reach_passengers_and_guardians(client):
@@ -46,6 +46,7 @@ def test_trip_notifications_reach_passengers_and_guardians(client):
         json={"route_id": route["id"], "driver_id": driver_user["id"]},
         headers=admin,
     ).json()
+    mark_legacy_booking_confirmed(booking.json()["id"], trip["id"])
 
     started = client.post(f"/trips/{trip['id']}/start", headers=driver)
     assert started.status_code == 200
@@ -97,12 +98,13 @@ def test_delayed_trip_notifies_driver_passenger_and_guardian(client):
         json={"guardian_id": guardian_user["id"], "relationship": "Parent"},
         headers=admin,
     )
-    client.post("/bookings/", json={"route_id": route["id"]}, headers=passenger)
-    client.post(
+    booking=client.post("/bookings/", json={"route_id": route["id"]}, headers=passenger).json()
+    trip=client.post(
         "/trips/",
         json={"route_id": route["id"], "driver_id": driver_user["id"]},
         headers=admin,
-    )
+    ).json()
+    mark_legacy_booking_confirmed(booking["id"],trip["id"])
 
     for headers in (driver, passenger, guardian):
         notifications = client.get("/notifications/", headers=headers)
@@ -162,12 +164,13 @@ def test_sos_alert_notifies_trip_passengers_guardians_and_tracks_mine(client):
         json={"guardian_id": guardian_user["id"], "relationship": "Parent"},
         headers=admin,
     )
-    client.post("/bookings/", json={"route_id": route["id"]}, headers=passenger)
+    booking=client.post("/bookings/", json={"route_id": route["id"]}, headers=passenger).json()
     trip = client.post(
         "/trips/",
         json={"route_id": route["id"], "driver_id": driver_user["id"]},
         headers=admin,
     ).json()
+    mark_legacy_booking_confirmed(booking["id"],trip["id"])
     client.post(f"/trips/{trip['id']}/start", headers=driver)
 
     alert_response = client.post(
@@ -212,3 +215,98 @@ def test_sos_alert_notifies_trip_passengers_guardians_and_tracks_mine(client):
     assert resolved.status_code == 200
     refreshed_alert = client.get("/alerts/mine", headers=passenger).json()[0]
     assert refreshed_alert["status"] == "resolved"
+
+
+def test_trip_notifications_and_approaching_alerts_only_target_exact_run_date(client):
+    from datetime import date, timedelta
+
+    admin = register_and_login(client, "exact-notify-admin@example.com", role="admin")
+    drivers = [
+        register_and_login(client, f"exact-notify-driver-{suffix}@example.com", role="driver")
+        for suffix in ("a", "b")
+    ]
+    passengers = [
+        register_and_login(client, f"exact-notify-student-{suffix}@example.com", role="passenger")
+        for suffix in ("a", "b")
+    ]
+    guardians = [
+        register_and_login(client, f"exact-notify-guardian-{suffix}@example.com", role="guardian")
+        for suffix in ("a", "b")
+    ]
+    driver_ids = [client.get("/auth/me", headers=driver).json()["id"] for driver in drivers]
+    passenger_ids = [client.get("/auth/me", headers=passenger).json()["id"] for passenger in passengers]
+    guardian_ids = [client.get("/auth/me", headers=guardian).json()["id"] for guardian in guardians]
+    vehicle = client.post(
+        "/vehicles/", json={"plate_number": "EXACT-NOTIFY", "model": "Van", "capacity": 10}, headers=admin,
+    ).json()
+    route = client.post(
+        "/routes/", headers=admin,
+        json={"name": "Notification dated runs", "vehicle_id": vehicle["id"], "stops": [
+            {"name": "Pickup", "lat": 31.52, "lng": 74.35, "sequence": 0},
+            {"name": "Drop-off", "lat": 31.53, "lng": 74.36, "sequence": 1},
+        ]},
+    ).json()
+    for driver_id in driver_ids:
+        assert client.patch(
+            f"/drivers/{driver_id}/assign", json={"vehicle_id": vehicle["id"]}, headers=admin,
+        ).status_code == 200
+    trips = []
+    for index, day in enumerate((date.today() + timedelta(days=2), date.today() + timedelta(days=3))):
+        assert client.post(
+            f"/users/{passenger_ids[index]}/guardians",
+            json={"guardian_id": guardian_ids[index], "relationship": "Parent"}, headers=admin,
+        ).status_code == 201
+        trip = client.post(
+            "/trips/", headers=admin,
+            json={"route_id": route["id"], "driver_id": driver_ids[index], "service_date": day.isoformat()},
+        ).json()
+        booking = client.post(
+            "/bookings/requests", headers=passengers[index],
+            json={"route_id": route["id"], "service_date": day.isoformat(),
+                  "boarding_stop_id": route["stops"][0]["id"], "dropoff_stop_id": route["stops"][1]["id"]},
+        )
+        assert booking.status_code == 201, booking.text
+        approved = client.post(
+            f"/bookings/{booking.json()['id']}/approve", headers=admin, json={"trip_id": trip["id"]},
+        )
+        assert approved.status_code == 200, approved.text
+        trips.append(trip)
+
+    started = client.post(f"/trips/{trips[0]['id']}/start", headers=drivers[0])
+    assert started.status_code == 200
+    for index in (0, 1):
+        passenger_events = [
+            event for event in client.get("/notifications/", headers=passengers[index]).json()
+            if event["event_type"] == "trip_started"
+        ]
+        guardian_events = [
+            event for event in client.get("/notifications/", headers=guardians[index]).json()
+            if event["event_type"] == "trip_started"
+        ]
+        expected_trip_id = trips[0]["id"] if index == 0 else trips[1]["id"]
+        expected = [expected_trip_id] if index == 0 else []
+        assert [event["trip_id"] for event in passenger_events] == expected
+        assert [event["trip_id"] for event in guardian_events] == expected
+
+    location = client.post(
+        f"/trips/{trips[0]['id']}/location", headers=drivers[0],
+        json={"lat": 31.52, "lng": 74.35, "accuracy": 8},
+    )
+    assert location.status_code == 200
+    for index in (0, 1):
+        for headers in (passengers[index], guardians[index]):
+            events = [
+                event for event in client.get("/notifications/", headers=headers).json()
+                if event["event_type"] == "vehicle_approaching"
+            ]
+            expected = [trips[0]["id"]] if index == 0 else []
+            assert [event["trip_id"] for event in events] == expected
+
+    assert client.post(f"/trips/{trips[1]['id']}/start", headers=drivers[1]).status_code == 200
+    for index in (0, 1):
+        for headers in (passengers[index], guardians[index]):
+            events = [
+                event for event in client.get("/notifications/", headers=headers).json()
+                if event["event_type"] == "trip_started"
+            ]
+            assert [event["trip_id"] for event in events] == [trips[index]["id"]]

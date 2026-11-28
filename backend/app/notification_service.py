@@ -54,10 +54,18 @@ def notify_passenger_and_guardians(
     alert_id: int | None = None,
 ):
     user_ids = {passenger_id}
-    guardian_ids = db.query(models.GuardianLink.guardian_id).filter(
-        models.GuardianLink.passenger_id == passenger_id
-    ).all()
-    user_ids.update(guardian_id for (guardian_id,) in guardian_ids)
+    passenger = db.get(models.User, passenger_id)
+    if passenger is not None:
+        guardian_ids = db.query(models.GuardianLink.guardian_id).join(
+            models.User,
+            models.User.id == models.GuardianLink.guardian_id,
+        ).filter(
+            models.GuardianLink.passenger_id == passenger_id,
+            models.User.role == models.UserRole.guardian,
+            models.User.is_active.is_(True),
+            models.User.organization_id == passenger.organization_id,
+        ).all()
+        user_ids.update(guardian_id for (guardian_id,) in guardian_ids)
     notify_users(
         db,
         user_ids,
@@ -81,17 +89,29 @@ def notify_trip_audience(
     include_driver: bool = False,
     alert_id: int | None = None,
 ):
-    passenger_ids = {
-        passenger_id
-        for (passenger_id,) in db.query(models.Booking.passenger_id).filter(
-            models.Booking.route_id == trip.route_id,
-            models.Booking.status == "confirmed",
-        ).all()
-    }
+    # A route can have multiple concrete trips and dates. Route membership
+    # alone is not sufficient to identify the audience for a trip event.
+    passenger_ids = set()
+    if trip.service_date is not None:
+        passenger_ids = {
+            passenger_id
+            for (passenger_id,) in db.query(models.Booking.passenger_id).filter(
+                models.Booking.trip_id == trip.id,
+                models.Booking.service_date == trip.service_date,
+                models.Booking.status == "confirmed",
+                models.Booking.is_synthetic.is_(False),
+            ).all()
+        }
     audience = set(passenger_ids)
     if passenger_ids:
-        guardian_ids = db.query(models.GuardianLink.guardian_id).filter(
-            models.GuardianLink.passenger_id.in_(passenger_ids)
+        guardian_ids = db.query(models.GuardianLink.guardian_id).join(
+            models.User,
+            models.User.id == models.GuardianLink.guardian_id,
+        ).filter(
+            models.GuardianLink.passenger_id.in_(passenger_ids),
+            models.User.role == models.UserRole.guardian,
+            models.User.is_active.is_(True),
+            models.User.organization_id == trip.route.organization_id,
         ).all()
         audience.update(guardian_id for (guardian_id,) in guardian_ids)
     if include_driver:

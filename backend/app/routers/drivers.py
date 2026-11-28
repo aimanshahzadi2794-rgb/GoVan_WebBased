@@ -1,6 +1,6 @@
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas
 from ..database import get_db
@@ -29,10 +29,25 @@ def update_driver_profile(
     return driver
 
 
-@router.get("/", response_model=List[schemas.UserOut])
-def list_drivers(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    query = db.query(models.User).filter(models.User.role == models.UserRole.driver)
-    return scope_organization_query(query, models.User, user).all()
+@router.get("/", response_model=List[schemas.UserOut], summary="List authorized drivers")
+def list_drivers(
+    limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db), user: models.User = Depends(get_current_user),
+):
+    query = db.query(models.User).filter(models.User.role == models.UserRole.driver).options(
+        joinedload(models.User.driver_dataset_profile)
+    )
+    drivers = scope_organization_query(query, models.User, user).order_by(
+        models.User.id
+    ).offset(offset).limit(limit).all()
+    result = []
+    for driver in drivers:
+        output = schemas.UserOut.model_validate(driver).model_dump()
+        if driver.driver_dataset_profile:
+            output["dataset_license_status"] = driver.driver_dataset_profile.license_status
+            output["dataset_availability_status"] = driver.driver_dataset_profile.availability_status
+        result.append(output)
+    return result
 
 
 @router.patch("/{driver_id}/assign", response_model=schemas.UserOut)

@@ -63,10 +63,15 @@ def raise_alert(
         if user.role == models.UserRole.driver and trip.driver_id != user.id:
             raise HTTPException(status_code=403, detail="You can only raise an SOS for your own trip")
         if user.role == models.UserRole.passenger:
+            if trip.service_date is None:
+                raise HTTPException(status_code=403, detail="You are not booked on this trip")
             booking = db.query(models.Booking.id).filter(
                 models.Booking.passenger_id == user.id,
-                models.Booking.route_id == trip.route_id,
+                models.Booking.trip_id == trip.id,
+                models.Booking.service_date == trip.service_date,
+                models.Booking.service_date.is_not(None),
                 models.Booking.status == "confirmed",
+                models.Booking.is_synthetic.is_(False),
             ).first()
             if not booking:
                 raise HTTPException(status_code=403, detail="You are not booked on this trip")

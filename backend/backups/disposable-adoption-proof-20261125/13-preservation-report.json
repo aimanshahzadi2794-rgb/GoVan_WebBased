@@ -1,0 +1,181 @@
+{
+  "database": "C:\\Users\\Hp\\Desktop\\travelease\\GoVan_WebBased-main\\backend\\backups\\disposable-adoption-proof-20261125\\govan-disposable.db",
+  "passed": true,
+  "tables": {
+    "bookings": {
+      "additional_ids": [],
+      "after_count": 30,
+      "before_count": 30,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "decision_at",
+        "is_synthetic",
+        "requested_by_user_id",
+        "requested_dropoff",
+        "requested_pickup",
+        "schedule_time",
+        "service_date",
+        "source_status",
+        "synthetic_fare",
+        "trip_id"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "boarding_stop_id",
+        "created_at",
+        "dropoff_stop_id",
+        "id",
+        "passenger_id",
+        "route_id",
+        "status"
+      ],
+      "passed": true
+    },
+    "guardian_links": {
+      "additional_ids": [],
+      "after_count": 30,
+      "before_count": 30,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_synthetic"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "guardian_id",
+        "id",
+        "passenger_id",
+        "relationship"
+      ],
+      "passed": true
+    },
+    "organizations": {
+      "additional_ids": [],
+      "after_count": 1,
+      "before_count": 1,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_synthetic",
+        "service_areas_text",
+        "subscription_plan",
+        "verification_status"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "contact_email",
+        "created_at",
+        "id",
+        "is_active",
+        "name",
+        "type"
+      ],
+      "passed": true
+    },
+    "routes": {
+      "additional_ids": [],
+      "after_count": 3,
+      "before_count": 3,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_synthetic"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "days_of_week",
+        "drop_time",
+        "id",
+        "name",
+        "organization_id",
+        "pickup_time",
+        "valid_from",
+        "valid_to",
+        "vehicle_id"
+      ],
+      "passed": true
+    },
+    "trips": {
+      "additional_ids": [],
+      "after_count": 3,
+      "before_count": 3,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_simulated"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "created_at",
+        "driver_id",
+        "ended_at",
+        "id",
+        "last_accuracy",
+        "last_lat",
+        "last_lng",
+        "last_location_at",
+        "route_id",
+        "started_at",
+        "status"
+      ],
+      "passed": true
+    },
+    "users": {
+      "additional_ids": [],
+      "after_count": 45,
+      "before_count": 45,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_synthetic"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "created_at",
+        "email",
+        "hashed_password",
+        "id",
+        "is_active",
+        "license_expiry",
+        "license_number",
+        "name",
+        "organization_id",
+        "phone",
+        "role",
+        "vehicle_id"
+      ],
+      "passed": true
+    },
+    "vehicles": {
+      "additional_ids": [],
+      "after_count": 3,
+      "before_count": 3,
+      "changed_original_values": [],
+      "migration_added_columns": [
+        "is_synthetic",
+        "source_available_seats",
+        "source_status"
+      ],
+      "missing_columns": [],
+      "missing_ids": [],
+      "original_columns": [
+        "capacity",
+        "fitness_expiry",
+        "fuel_type",
+        "id",
+        "insurance_expiry",
+        "model",
+        "next_service_due",
+        "odometer_km",
+        "organization_id",
+        "ownership_type",
+        "permit_expiry",
+        "plate_number",
+        "status",
+        "vehicle_type"
+      ],
+      "passed": true
+    }
+  }
+}

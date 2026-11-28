@@ -1,4 +1,8 @@
-from .conftest import register_and_login
+from datetime import date, timedelta
+
+from sqlalchemy import text
+
+from .conftest import TestingSessionLocal, mark_legacy_booking_confirmed, models, register_and_login
 
 
 def _create_route(client, admin_headers, name, plate):
@@ -65,6 +69,7 @@ def test_passenger_tracking_is_scoped_to_confirmed_booked_routes(client):
     assert other_booking.status_code == 201
 
     booked_trip = _start_trip(client, admin, driver, booked_route)
+    mark_legacy_booking_confirmed(booking.json()["id"], booked_trip["id"])
     _start_trip(client, admin, driver, unbooked_route)
 
     response = client.get("/trips/active-for-me", headers=passenger)
@@ -108,6 +113,7 @@ def test_guardian_tracking_requires_link_and_only_returns_linked_passenger(clien
     )
     assert booking.status_code == 201
     trip = _start_trip(client, admin, driver, route)
+    mark_legacy_booking_confirmed(booking.json()["id"], trip["id"])
     linked = client.post(
         f"/users/{linked_passenger_id}/guardians",
         json={"guardian_id": guardian_id, "relationship": "Parent"},
@@ -146,3 +152,115 @@ def test_booking_rejects_boarding_stop_from_another_route(client):
         headers=passenger,
     )
     assert response.status_code == 400
+
+
+def test_live_tracking_binds_each_student_and_guardian_to_exact_trip_and_date(client):
+    admin = register_and_login(client, "exact-track-admin@example.com", role="admin")
+    driver_a = register_and_login(client, "exact-track-driver-a@example.com", role="driver")
+    driver_b = register_and_login(client, "exact-track-driver-b@example.com", role="driver")
+    student_a = register_and_login(client, "exact-track-student-a@example.com", role="passenger")
+    student_b = register_and_login(client, "exact-track-student-b@example.com", role="passenger")
+    guardian = register_and_login(client, "exact-track-guardian@example.com", role="guardian")
+    ids = {
+        "driver_a": client.get("/auth/me", headers=driver_a).json()["id"],
+        "driver_b": client.get("/auth/me", headers=driver_b).json()["id"],
+        "student_a": client.get("/auth/me", headers=student_a).json()["id"],
+        "student_b": client.get("/auth/me", headers=student_b).json()["id"],
+        "guardian": client.get("/auth/me", headers=guardian).json()["id"],
+    }
+    vehicle = client.post(
+        "/vehicles/", json={"plate_number": "EXACT-101", "model": "Van", "capacity": 10}, headers=admin,
+    ).json()
+    route = client.post(
+        "/routes/",
+        headers=admin,
+        json={"name": "Two dated runs", "vehicle_id": vehicle["id"], "stops": [
+            {"name": "Pickup", "lat": 31.52, "lng": 74.35, "sequence": 0},
+            {"name": "Drop-off", "lat": 31.53, "lng": 74.36, "sequence": 1},
+        ]},
+    ).json()
+    for driver_headers, driver_id in ((driver_a, ids["driver_a"]), (driver_b, ids["driver_b"])):
+        assigned = client.patch(
+            f"/drivers/{driver_id}/assign", json={"vehicle_id": vehicle["id"]}, headers=admin,
+        )
+        assert assigned.status_code == 200
+    linked = client.post(
+        f"/users/{ids['student_a']}/guardians",
+        json={"guardian_id": ids["guardian"], "relationship": "Parent"},
+        headers=admin,
+    )
+    assert linked.status_code == 201
+
+    day_a = date.today() + timedelta(days=2)
+    day_b = date.today() + timedelta(days=3)
+    runs = []
+    for student_headers, driver_headers, student_id, day in (
+        (student_a, driver_a, ids["student_a"], day_a),
+        (student_b, driver_b, ids["student_b"], day_b),
+    ):
+        trip = client.post(
+            "/trips/",
+            headers=admin,
+            json={"route_id": route["id"], "driver_id": client.get("/auth/me", headers=driver_headers).json()["id"],
+                  "service_date": day.isoformat()},
+        ).json()
+        request = client.post(
+            "/bookings/requests",
+            headers=student_headers,
+            json={"route_id": route["id"], "service_date": day.isoformat(),
+                  "boarding_stop_id": route["stops"][0]["id"], "dropoff_stop_id": route["stops"][1]["id"]},
+        )
+        assert request.status_code == 201, request.text
+        approved = client.post(
+            f"/bookings/{request.json()['id']}/approve", headers=admin, json={"trip_id": trip["id"]},
+        )
+        assert approved.status_code == 200, approved.text
+        assert approved.json()["service_date"] == day.isoformat()
+        assert client.post(f"/trips/{trip['id']}/start", headers=driver_headers).status_code == 200
+        runs.append((trip, day))
+
+    assert runs[0][0]["id"] != runs[1][0]["id"]
+    assert runs[0][1] != runs[1][1]
+    for headers, (expected_trip, expected_day) in ((student_a, runs[0]), (student_b, runs[1])):
+        tracking = client.get("/trips/active-for-me", headers=headers)
+        assert tracking.status_code == 200
+        assert [(item["id"], item["service_date"]) for item in tracking.json()] == [
+            (expected_trip["id"], expected_day.isoformat())
+        ]
+    guardian_tracking = client.get(
+        f"/trips/active-for-me?passenger_id={ids['student_a']}", headers=guardian,
+    )
+    assert guardian_tracking.status_code == 200
+    assert [item["id"] for item in guardian_tracking.json()] == [runs[0][0]["id"]]
+    assert client.get(
+        f"/trips/active-for-me?passenger_id={ids['student_b']}", headers=guardian,
+    ).status_code == 403
+    assert client.get(f"/trips/{runs[1][0]['id']}", headers=student_a).status_code == 404
+    assert {item["id"] for item in client.get("/trips/", headers=student_a).json()} == {runs[0][0]["id"]}
+
+    # Legacy confirmed rows with no service date must not be attached to an
+    # active date-less trip by a NULL/NULL match.
+    with TestingSessionLocal() as db:
+        legacy_trip = models.Trip(
+            route_id=route["id"],
+            driver_id=ids["driver_a"],
+            status="active",
+        )
+        db.add(legacy_trip)
+        db.flush()
+        legacy_trip_id = legacy_trip.id
+        db.add(models.Booking(
+            passenger_id=ids["student_a"],
+            route_id=route["id"],
+            status="confirmed",
+            is_synthetic=False,
+            trip_id=legacy_trip.id,
+            service_date=None,
+        ))
+        db.commit()
+    exact_only = client.get("/trips/active-for-me", headers=student_a)
+    assert [item["id"] for item in exact_only.json()] == [runs[0][0]["id"]]
+    assert client.get(f"/trips/{legacy_trip_id}", headers=student_a).status_code == 404
+    with TestingSessionLocal() as db:
+        assert db.execute(text("PRAGMA foreign_key_check")).all() == []
+        assert db.execute(text("PRAGMA integrity_check")).scalar_one() == "ok"

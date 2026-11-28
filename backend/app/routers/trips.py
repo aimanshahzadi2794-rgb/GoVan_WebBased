@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas
@@ -26,22 +26,114 @@ router = APIRouter(prefix="/trips", tags=["trips"])
 STOP_RADIUS_KM = 0.05
 
 
-@router.get("/", response_model=List[schemas.TripOut])
-def list_trips(db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    """Admins see every trip. Drivers see only their own. Passengers see
-    active trips on routes with their own confirmed bookings."""
-    q = db.query(models.Trip)
+def _trip_response(trip: models.Trip):
+    detail = trip.dataset_detail
+    label = trip.label
+    return {
+        "id": trip.id, "route_id": trip.route_id, "driver_id": trip.driver_id,
+        "service_date": trip.service_date,
+        "status": trip.status, "created_at": trip.created_at,
+        "started_at": trip.started_at, "ended_at": trip.ended_at,
+        "last_lat": trip.last_lat, "last_lng": trip.last_lng,
+        "last_accuracy": trip.last_accuracy, "last_location_at": trip.last_location_at,
+        "is_simulated": trip.is_simulated,
+        "scheduled_start_at": detail.scheduled_start_at if detail else None,
+        "simulated_actual_start_at": detail.simulated_actual_start_at if detail else None,
+        "simulated_actual_arrival_at": detail.simulated_actual_arrival_at if detail else None,
+        "simulation_data_source": detail.data_source if detail else None,
+        "label_duration_minutes": label.duration_minutes if label else None,
+        "label_delay_minutes": label.delay_minutes if label else None,
+        "label_route_distance_km": label.route_distance_km if label else None,
+        "label_peak_period": label.peak_period if label else None,
+        "label_day_of_week": label.day_of_week if label else None,
+    }
+
+
+def _ensure_trip_read_access(trip: models.Trip, user: models.User, db: Session):
+    if user.role in {models.UserRole.admin, models.UserRole.super_admin}:
+        return
+    if user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
+        ensure_organization_access(user, trip.route.organization_id)
+        return
+    if user.role == models.UserRole.driver:
+        if trip.driver_id != user.id:
+            raise HTTPException(status_code=404, detail="Trip not found")
+        return
+    if user.role not in {models.UserRole.guardian, models.UserRole.passenger}:
+        raise HTTPException(status_code=403, detail="Role is not permitted to view trip history")
+    if trip.service_date is None:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+    if user.role == models.UserRole.guardian:
+        student_ids = db.query(models.GuardianLink.passenger_id).join(
+            models.User, models.User.id == models.GuardianLink.passenger_id
+        ).filter(
+            models.GuardianLink.guardian_id == user.id,
+            models.User.role == models.UserRole.passenger,
+            models.User.is_active.is_(True),
+            models.User.organization_id == user.organization_id,
+        )
+    else:
+        student_ids = db.query(models.User.id).filter(models.User.id == user.id)
+
+    allocated_booking = db.query(models.Booking.id).filter(
+        models.Booking.passenger_id.in_(student_ids),
+        models.Booking.trip_id == trip.id,
+        models.Booking.service_date == trip.service_date,
+        models.Booking.status.in_(["confirmed", "completed"]),
+    ).first()
+    if allocated_booking is None:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+
+@router.get("/", response_model=List[schemas.TripOut], summary="List authorized trips")
+def list_trips(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db), user: models.User = Depends(get_current_user),
+):
+    """Admins see every trip. Drivers see only their own. Passenger and
+    Guardian trip records require an allocated booking for the exact run/date."""
+    q = db.query(models.Trip).options(
+        joinedload(models.Trip.dataset_detail), joinedload(models.Trip.label)
+    )
     if user.role == models.UserRole.driver:
         q = q.filter(models.Trip.driver_id == user.id)
     elif user.role == models.UserRole.passenger:
-        booked_route_ids = db.query(models.Booking.route_id).filter(
+        assigned_trip_ids = db.query(models.Booking.trip_id).filter(
             models.Booking.passenger_id == user.id,
-            models.Booking.status == "confirmed",
+            models.Booking.trip_id == models.Trip.id,
+            models.Booking.trip_id.is_not(None),
+            models.Booking.service_date.is_not(None),
+            models.Booking.service_date == models.Trip.service_date,
+            models.Booking.status.in_(["confirmed", "completed"]),
         )
         q = q.join(models.Route).filter(
-            models.Trip.status == "active",
-            models.Trip.route_id.in_(booked_route_ids),
             models.Route.organization_id == user.organization_id,
+            models.Trip.id.in_(assigned_trip_ids),
+            models.Trip.service_date.is_not(None),
+        )
+    elif user.role == models.UserRole.guardian:
+        linked_ids = db.query(models.GuardianLink.passenger_id).join(
+            models.User, models.User.id == models.GuardianLink.passenger_id
+        ).filter(
+            models.GuardianLink.guardian_id == user.id,
+            models.User.role == models.UserRole.passenger,
+            models.User.is_active.is_(True),
+            models.User.organization_id == user.organization_id,
+        )
+        assigned_trip_ids = db.query(models.Booking.trip_id).filter(
+            models.Booking.passenger_id.in_(linked_ids),
+            models.Booking.trip_id == models.Trip.id,
+            models.Booking.trip_id.is_not(None),
+            models.Booking.service_date.is_not(None),
+            models.Booking.service_date == models.Trip.service_date,
+            models.Booking.status.in_(["confirmed", "completed"]),
+        )
+        q = q.join(models.Route).filter(
+            models.Route.organization_id == user.organization_id,
+            models.Trip.id.in_(assigned_trip_ids),
+            models.Trip.service_date.is_not(None),
         )
     elif user.role in {models.UserRole.admin, models.UserRole.super_admin}:
         pass
@@ -51,7 +143,8 @@ def list_trips(db: Session = Depends(get_db), user: models.User = Depends(get_cu
         q = q.join(models.Route).filter(models.Route.organization_id == user.organization_id)
     else:
         raise HTTPException(status_code=403, detail="Role is not permitted to view trips")
-    return q.order_by(models.Trip.id.desc()).all()
+    trips = q.order_by(models.Trip.id.desc()).offset(offset).limit(limit).all()
+    return [_trip_response(trip) for trip in trips]
 
 
 @router.get(
@@ -74,6 +167,8 @@ def active_trips_for_passenger(
             .join(models.User, models.User.id == models.GuardianLink.passenger_id)
             .filter(
                 models.GuardianLink.guardian_id == user.id,
+                models.User.role == models.UserRole.passenger,
+                models.User.is_active.is_(True),
                 models.User.organization_id == user.organization_id,
             ).all()
         }
@@ -92,7 +187,10 @@ def active_trips_for_passenger(
         .join(models.Route, models.Route.id == models.Trip.route_id)
         .join(
             models.Booking,
-            models.Booking.route_id == models.Trip.route_id,
+            and_(
+                models.Booking.trip_id == models.Trip.id,
+                models.Booking.service_date == models.Trip.service_date,
+            ),
         )
         .options(
             joinedload(models.Trip.route).joinedload(models.Route.vehicle),
@@ -103,8 +201,11 @@ def active_trips_for_passenger(
         )
         .filter(
             models.Trip.status == "active",
+            models.Trip.service_date.is_not(None),
             models.Route.organization_id == user.organization_id,
             models.Booking.status == "confirmed",
+            models.Booking.service_date.is_not(None),
+            models.Booking.is_synthetic.is_(False),
             models.Booking.passenger_id.in_(passenger_ids),
             models.Booking.passenger.has(
                 and_(
@@ -171,6 +272,7 @@ def active_trips_for_passenger(
         result.append({
             "id": trip.id,
             "route_id": trip.route_id,
+            "service_date": trip.service_date,
             "route_name": trip.route.name,
             "driver_id": trip.driver_id,
             "driver_name": trip.driver.name,
@@ -188,6 +290,21 @@ def active_trips_for_passenger(
             "stops": stops,
         })
     return result
+
+
+@router.get("/{trip_id}", response_model=schemas.TripOut, summary="Get an authorized trip")
+def get_trip(
+    trip_id: int,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(get_current_user),
+):
+    trip = db.query(models.Trip).options(
+        joinedload(models.Trip.route), joinedload(models.Trip.dataset_detail), joinedload(models.Trip.label)
+    ).filter(models.Trip.id == trip_id).first()
+    if trip is None:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    _ensure_trip_read_access(trip, user, db)
+    return _trip_response(trip)
 
 
 @router.post("/", response_model=schemas.TripOut, status_code=201)
@@ -209,7 +326,12 @@ def create_trip(
         raise HTTPException(status_code=400, detail="Route vehicle is not active")
     if route.vehicle and route.vehicle.compliance_status == "blocked":
         raise HTTPException(status_code=400, detail="Route vehicle is blocked by fleet compliance policy")
-    trip = models.Trip(route_id=payload.route_id, driver_id=payload.driver_id, status="scheduled")
+    trip = models.Trip(
+        route_id=payload.route_id,
+        driver_id=payload.driver_id,
+        service_date=payload.service_date,
+        status="scheduled",
+    )
     db.add(trip)
     db.commit()
     db.refresh(trip)
@@ -287,11 +409,16 @@ def update_location(
     ))
 
     notify_if_trip_delayed(db, trip, recorded_at)
-    approaching_bookings = db.query(models.Booking).filter(
-        models.Booking.route_id == trip.route_id,
-        models.Booking.status == "confirmed",
-        models.Booking.boarding_stop_id.is_not(None),
-    ).all()
+    approaching_bookings = []
+    if trip.service_date is not None:
+        approaching_bookings = db.query(models.Booking).filter(
+            models.Booking.trip_id == trip.id,
+            models.Booking.service_date == trip.service_date,
+            models.Booking.service_date.is_not(None),
+            models.Booking.status == "confirmed",
+            models.Booking.is_synthetic.is_(False),
+            models.Booking.boarding_stop_id.is_not(None),
+        ).all()
     boarding_stop_ids = {booking.boarding_stop_id for booking in approaching_bookings}
     for stop in trip.route.stops:
         if stop.id not in boarding_stop_ids:
@@ -334,20 +461,42 @@ def update_location(
     return trip
 
 
-@router.get("/{trip_id}/path", response_model=List[schemas.TripLocationOut])
+@router.get("/{trip_id}/path", response_model=List[schemas.TripLocationOut], summary="Get a bounded trip GPS path")
 def get_trip_path(
     trip_id: int,
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    start_at: Optional[datetime] = Query(None),
+    end_at: Optional[datetime] = Query(None),
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_organization_manager()),
+    user: models.User = Depends(get_current_user),
 ):
-    trip = db.get(models.Trip, trip_id)
+    if start_at and end_at and start_at > end_at:
+        raise HTTPException(status_code=422, detail="start_at must be before or equal to end_at")
+    trip = db.query(models.Trip).options(
+        joinedload(models.Trip.route), joinedload(models.Trip.dataset_detail)
+    ).filter(models.Trip.id == trip_id).first()
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    ensure_organization_access(admin, trip.route.organization_id)
-
-    return db.query(models.TripLocation).filter(
-        models.TripLocation.trip_id == trip.id
-    ).order_by(models.TripLocation.recorded_at, models.TripLocation.id).all()
+    _ensure_trip_read_access(trip, user, db)
+    query = db.query(models.TripLocation).filter(models.TripLocation.trip_id == trip.id)
+    if start_at is not None:
+        query = query.filter(models.TripLocation.recorded_at >= start_at)
+    if end_at is not None:
+        query = query.filter(models.TripLocation.recorded_at <= end_at)
+    points = query.order_by(models.TripLocation.recorded_at, models.TripLocation.id).offset(offset).limit(limit).all()
+    detail = trip.dataset_detail
+    return [{
+        "id": point.id, "trip_id": point.trip_id, "lat": point.lat, "lng": point.lng,
+        "recorded_at": point.recorded_at, "speed_kmh": point.speed_kmh,
+        "heading": point.heading, "road_segment_id": point.road_segment_id,
+        "distance_remaining_km": point.distance_remaining_km,
+        "is_simulated": point.is_simulated or trip.is_simulated,
+        "operational_started_at": trip.started_at, "operational_ended_at": trip.ended_at,
+        "scheduled_start_at": detail.scheduled_start_at if detail else None,
+        "simulated_actual_start_at": detail.simulated_actual_start_at if detail else None,
+        "simulated_actual_arrival_at": detail.simulated_actual_arrival_at if detail else None,
+    } for point in points]
 
 
 @router.get("/{trip_id}/stops", response_model=List[schemas.TripStopEventOut])
@@ -359,14 +508,7 @@ def get_trip_stops(
     trip = db.get(models.Trip, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    if user.role in {models.UserRole.admin, models.UserRole.super_admin}:
-        pass
-    elif user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
-        ensure_organization_access(user, trip.route.organization_id)
-    else:
-        if user.role != models.UserRole.driver:
-            raise HTTPException(status_code=403, detail="Role is not permitted to view trip stops")
-        _get_own_trip(trip_id, user, db)
+    _ensure_trip_read_access(trip, user, db)
 
     events = db.query(models.TripStopEvent).filter(
         models.TripStopEvent.trip_id == trip.id
@@ -444,6 +586,12 @@ def end_trip(
         message=f"{trip.route.name} has ended.",
         event_type="trip_ended",
     )
+    completed_bookings = db.query(models.Booking).filter(
+        models.Booking.trip_id == trip.id, models.Booking.status == "confirmed"
+    ).all()
+    for booking in completed_bookings:
+        booking.status = "completed"
+        booking.completed_at = trip.ended_at
     db.commit()
     db.refresh(trip)
     log_activity(

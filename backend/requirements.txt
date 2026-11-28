@@ -1,6 +1,8 @@
 fastapi
 uvicorn[standard]
 sqlalchemy
+alembic>=1.13,<2
+psycopg[binary]>=3.2,<4
 pydantic[email]
 python-jose[cryptography]
 passlib[bcrypt]

@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 from .conftest import register_and_login
 
 
@@ -49,7 +52,7 @@ def test_booking_cancel_flow(client):
 
     route = client.post("/routes/", json={"name": "Cancel test route"}, headers=admin).json()
     booking = client.post("/bookings/", json={"route_id": route["id"]}, headers=passenger).json()
-    assert booking["status"] == "confirmed"
+    assert booking["status"] == "pending"
 
     cancelled = client.patch(f"/bookings/{booking['id']}/cancel", headers=passenger)
     assert cancelled.status_code == 200
@@ -71,10 +74,7 @@ def test_cannot_cancel_someone_elses_booking(client):
     assert r.status_code == 404
 
 
-def test_freed_capacity_can_be_rebooked_after_cancel(client):
-    """A cancelled booking should free up the seat for someone else --
-    this exercises whether the capacity check counts only 'confirmed'
-    bookings, which is what the code claims to do."""
+def test_pending_requests_do_not_reserve_capacity(client):
     admin = register_and_login(client, "admin12@govanmail.dev", role="admin")
     pax_a = register_and_login(client, "paxC@govanmail.dev", role="passenger")
     pax_b = register_and_login(client, "paxD@govanmail.dev", role="passenger")
@@ -83,9 +83,9 @@ def test_freed_capacity_can_be_rebooked_after_cancel(client):
     route = client.post("/routes/", json={"name": "Capacity refill route", "vehicle_id": vehicle["id"]}, headers=admin).json()
 
     b1 = client.post("/bookings/", json={"route_id": route["id"]}, headers=pax_a).json()
-    # Second booking should fail -- capacity is 1 and already full.
+    # Requests remain pending; capacity is reserved atomically at approval.
     full = client.post("/bookings/", json={"route_id": route["id"]}, headers=pax_b)
-    assert full.status_code == 400
+    assert full.status_code == 201 and full.json()["status"] == "pending"
 
     # Cancel the first booking, freeing the seat.
     client.patch(f"/bookings/{b1['id']}/cancel", headers=pax_a)
@@ -93,6 +93,36 @@ def test_freed_capacity_can_be_rebooked_after_cancel(client):
     # Now pax_b should succeed.
     retry = client.post("/bookings/", json={"route_id": route["id"]}, headers=pax_b)
     assert retry.status_code == 201
+
+
+def test_concurrent_bookings_do_not_exceed_route_capacity(client):
+    admin = register_and_login(client, "booking-race-admin@example.com", role="admin")
+    pax_a = register_and_login(client, "booking-race-a@example.com", role="passenger")
+    pax_b = register_and_login(client, "booking-race-b@example.com", role="passenger")
+    vehicle = client.post(
+        "/vehicles/",
+        json={"plate_number": "RACE-001", "model": "Van", "capacity": 1},
+        headers=admin,
+    ).json()
+    route = client.post(
+        "/routes/",
+        json={"name": "Concurrent capacity route", "vehicle_id": vehicle["id"]},
+        headers=admin,
+    ).json()
+
+    barrier = Barrier(2)
+
+    def request_booking(headers):
+        barrier.wait(timeout=10)
+        return client.post("/bookings/", json={"route_id": route["id"]}, headers=headers)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(request_booking, (pax_a, pax_b)))
+
+    assert sorted(response.status_code for response in responses) == [201, 201]
+    bookings = client.get("/bookings/", headers=admin)
+    assert bookings.status_code == 200
+    assert sum(item["status"] == "pending" for item in bookings.json()) == 2
 
 
 def test_booking_dropoff_and_route_seat_availability(client):
@@ -136,8 +166,9 @@ def test_booking_dropoff_and_route_seat_availability(client):
         if item["id"] == route["id"]
     )
     assert availability["vehicle_capacity"] == 2
-    assert availability["confirmed_bookings"] == 1
-    assert availability["seats_left"] == 1
+    assert booking.json()["status"] == "pending"
+    assert availability["confirmed_bookings"] == 0
+    assert availability["seats_left"] == 2
 
     invalid_order = client.post(
         "/bookings/",

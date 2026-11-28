@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Column, Integer, String, Float, Boolean, DateTime, Date, ForeignKey, Enum, Text, JSON,
-    UniqueConstraint,
+    UniqueConstraint, Index,
 )
 from sqlalchemy.orm import relationship
 
@@ -45,10 +45,18 @@ class Organization(Base):
     contact_email = Column(String, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    verification_status = Column(String, nullable=True)
+    service_areas_text = Column(Text, nullable=True)
+    subscription_plan = Column(String, nullable=True)
 
     users = relationship("User", back_populates="organization")
     vehicles = relationship("Vehicle", back_populates="organization")
     routes = relationship("Route", back_populates="organization")
+
+    @property
+    def service_areas(self):
+        return [area.strip() for area in (self.service_areas_text or "").split(";") if area.strip()]
 
 
 class User(Base):
@@ -60,6 +68,7 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     role = Column(Enum(UserRole), nullable=False, default=UserRole.passenger)
     is_active = Column(Boolean, nullable=False, default=True)
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     license_number = Column(String, nullable=True)
     phone = Column(String, nullable=True)
@@ -87,6 +96,7 @@ class User(Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+    driver_dataset_profile = relationship("DriverDatasetProfile", back_populates="user", uselist=False)
 
 
 class PasswordResetToken(Base):
@@ -113,6 +123,7 @@ class GuardianLink(Base):
     guardian_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     passenger_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     relationship_label = Column("relationship", String, nullable=False)
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
 
     guardian = relationship("User", foreign_keys=[guardian_id], back_populates="guardian_links")
     passenger = relationship("User", foreign_keys=[passenger_id], back_populates="passenger_links")
@@ -120,9 +131,10 @@ class GuardianLink(Base):
 
 class Vehicle(Base):
     __tablename__ = "vehicles"
+    __table_args__ = (UniqueConstraint("plate_number", name="uq_vehicles_plate_number"),)
 
     id = Column(Integer, primary_key=True, index=True)
-    plate_number = Column(String, unique=True, nullable=False)
+    plate_number = Column(String, nullable=False)
     model = Column(String, nullable=False)
     vehicle_type = Column(String, nullable=False, default="van")  # van | bus | car | truck
     fuel_type = Column(String, nullable=False, default="petrol")  # petrol | diesel | hybrid | electric
@@ -135,6 +147,9 @@ class Vehicle(Base):
     next_service_due = Column(Date, nullable=True)
     status = Column(String, default="active")  # active | inactive
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    source_status = Column(String, nullable=True)
+    source_available_seats = Column(Integer, nullable=True)
     organization = relationship("Organization", back_populates="vehicles")
 
     driver_user = relationship("User", back_populates="vehicle", foreign_keys="User.vehicle_id", uselist=False)
@@ -189,6 +204,7 @@ class Route(Base):
     days_of_week = Column(JSON, nullable=False, default=list)
     valid_from = Column(Date, nullable=True)
     valid_to = Column(Date, nullable=True)
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
     organization = relationship("Organization", back_populates="routes")
 
@@ -197,6 +213,7 @@ class Route(Base):
 
     trips = relationship("Trip", back_populates="route")
     bookings = relationship("Booking", back_populates="route")
+    dataset_detail = relationship("RouteDatasetDetail", back_populates="route", uselist=False)
 
 class Stop(Base):
     __tablename__ = "stops"
@@ -209,13 +226,18 @@ class Stop(Base):
     sequence = Column(Integer, nullable=False, default=0)  # order of the stop along the route
 
     route = relationship("Route", back_populates="stops")
+    dataset_detail = relationship("StopDatasetDetail", back_populates="stop", uselist=False)
 
 class Trip(Base):
     __tablename__ = "trips"
+    __table_args__ = (Index("ix_trips_service_date_status", "service_date", "status"),)
 
     id = Column(Integer, primary_key=True, index=True)
     route_id = Column(Integer, ForeignKey("routes.id"), nullable=False)
     driver_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # Calendar day for this concrete service run. Set at trip creation when
+    # known, or atomically from the first approved booking.
+    service_date = Column(Date, nullable=True)
     status = Column(String, default="scheduled")  # scheduled | active | completed
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     started_at = Column(DateTime, nullable=True)
@@ -225,21 +247,30 @@ class Trip(Base):
     last_lng = Column(Float, nullable=True)
     last_accuracy = Column(Float, nullable=True)
     last_location_at = Column(DateTime, nullable=True)
+    is_simulated = Column(Boolean, nullable=False, default=False, server_default="0")
 
     route = relationship("Route", back_populates="trips")
     driver = relationship("User")
     locations = relationship("TripLocation", back_populates="trip", cascade="all, delete-orphan")
     stop_events = relationship("TripStopEvent", back_populates="trip", cascade="all, delete-orphan")
+    dataset_detail = relationship("TripDatasetDetail", back_populates="trip", uselist=False)
+    label = relationship("TripLabel", back_populates="trip", uselist=False)
 
 
 class TripLocation(Base):
     __tablename__ = "trip_locations"
+    __table_args__ = (Index("ix_trip_locations_trip_recorded_id", "trip_id", "recorded_at", "id"),)
 
     id = Column(Integer, primary_key=True, index=True)
     trip_id = Column(Integer, ForeignKey("trips.id"), nullable=False, index=True)
     lat = Column(Float, nullable=False)
     lng = Column(Float, nullable=False)
     recorded_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    speed_kmh = Column(Float, nullable=True)
+    heading = Column(Float, nullable=True)
+    road_segment_id = Column(String, nullable=True)
+    distance_remaining_km = Column(Float, nullable=True)
+    is_simulated = Column(Boolean, nullable=False, default=False, server_default="0")
 
     trip = relationship("Trip", back_populates="locations")
 
@@ -270,6 +301,10 @@ class TripStopEvent(Base):
 
 class Booking(Base):
     __tablename__ = "bookings"
+    __table_args__ = (
+        Index("ix_bookings_passenger_status", "passenger_id", "status"),
+        Index("ix_bookings_route_status", "route_id", "status"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     passenger_id = Column(Integer, ForeignKey("users.id"), nullable=False)
@@ -278,11 +313,186 @@ class Booking(Base):
     dropoff_stop_id = Column(Integer, ForeignKey("stops.id", ondelete="SET NULL"), nullable=True)
     status = Column(String, default="confirmed")  # confirmed | cancelled
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    trip_id = Column(Integer, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True, index=True)
+    service_date = Column(Date, nullable=True)
+    schedule_time = Column(String, nullable=True)
+    requested_pickup = Column(String, nullable=True)
+    requested_dropoff = Column(String, nullable=True)
+    source_status = Column(String, nullable=True)
+    synthetic_fare = Column(Float, nullable=True)
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    decision_at = Column(DateTime, nullable=True)
+    approved_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
 
-    passenger = relationship("User")
+    passenger = relationship("User", foreign_keys=[passenger_id])
+    requested_by = relationship("User", foreign_keys=[requested_by_user_id])
+    approved_by = relationship("User", foreign_keys=[approved_by_user_id])
+    trip = relationship("Trip", foreign_keys=[trip_id])
     route = relationship("Route", back_populates="bookings")
     boarding_stop = relationship("Stop", foreign_keys=[boarding_stop_id])
     dropoff_stop = relationship("Stop", foreign_keys=[dropoff_stop_id])
+
+
+class DatasetImportMap(Base):
+    __tablename__ = "dataset_import_map"
+    __table_args__ = (UniqueConstraint("source_name", "source_entity", "source_id", name="uq_dataset_source_identity"),)
+    id = Column(Integer, primary_key=True)
+    source_name = Column(String, nullable=False)
+    source_entity = Column(String, nullable=False)
+    source_id = Column(String, nullable=False)
+    target_table = Column(String, nullable=False)
+    target_id = Column(Integer, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class DatasetSourceRow(Base):
+    __tablename__ = "dataset_source_rows"
+    id = Column(Integer, primary_key=True)
+    source_name = Column(String, nullable=False)
+    source_entity = Column(String, nullable=False)
+    source_id = Column(String, nullable=False)
+    payload = Column(JSON, nullable=False)
+    data_source = Column(String, nullable=False)
+    __table_args__ = (UniqueConstraint("source_name", "source_entity", "source_id", name="uq_dataset_raw_source_identity"),)
+
+
+class School(Base):
+    __tablename__ = "schools"
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id"), nullable=False, unique=True)
+    source_id = Column(String, nullable=False, unique=True)
+    name = Column(String, nullable=False)
+    area = Column(String, nullable=False)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    data_source = Column(String, nullable=False)
+    is_synthetic = Column(Boolean, nullable=False, default=True)
+    organization = relationship("Organization")
+    student_profiles = relationship("StudentTransportProfile", back_populates="school")
+
+
+class OrganizationServiceArea(Base):
+    __tablename__ = "organization_service_areas"
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    area = Column(String, nullable=False)
+    __table_args__ = (UniqueConstraint("organization_id", "area", name="uq_organization_service_area"),)
+
+
+class ParentTransportProfile(Base):
+    __tablename__ = "parent_transport_profiles"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    preferred_pickup_area = Column(String, nullable=False)
+    preferred_pickup_lat = Column(Float, nullable=False)
+    preferred_pickup_lng = Column(Float, nullable=False)
+    preferred_dropoff_area = Column(String, nullable=False)
+    preferred_dropoff_lat = Column(Float, nullable=False)
+    preferred_dropoff_lng = Column(Float, nullable=False)
+    preferred_time = Column(String, nullable=False)
+    booking_status = Column(String, nullable=False)
+    notification_preference = Column(String, nullable=False)
+
+
+class StudentTransportProfile(Base):
+    __tablename__ = "student_transport_profiles"
+    __table_args__ = (Index("ix_student_transport_profiles_operator_user", "assigned_operator_id", "user_id"),)
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    school_id = Column(Integer, ForeignKey("schools.id"), nullable=False, index=True)
+    pickup_latitude = Column(Float, nullable=False)
+    pickup_longitude = Column(Float, nullable=False)
+    pickup_area = Column(String, nullable=False)
+    destination_latitude = Column(Float, nullable=False)
+    destination_longitude = Column(Float, nullable=False)
+    destination_area = Column(String, nullable=False)
+    preferred_pickup_time = Column(String, nullable=False)
+    preferred_dropoff_time = Column(String, nullable=False)
+    student_status = Column(String, nullable=False)
+    assigned_operator_id = Column(Integer, ForeignKey("organizations.id"), nullable=False)
+    assigned_vehicle_id = Column(Integer, ForeignKey("vehicles.id"), nullable=False)
+    assigned_route_id = Column(Integer, ForeignKey("routes.id"), nullable=False)
+    is_synthetic = Column(Boolean, nullable=False, default=True)
+    user = relationship("User")
+    school = relationship("School", back_populates="student_profiles")
+    assigned_operator = relationship("Organization", foreign_keys=[assigned_operator_id])
+    assigned_vehicle = relationship("Vehicle", foreign_keys=[assigned_vehicle_id])
+    assigned_route = relationship("Route", foreign_keys=[assigned_route_id])
+
+
+class DriverDatasetProfile(Base):
+    __tablename__ = "driver_dataset_profiles"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    license_status = Column(String, nullable=False)
+    availability_status = Column(String, nullable=False)
+    data_source = Column(String, nullable=False)
+    user = relationship("User", back_populates="driver_dataset_profile")
+
+
+class RouteDatasetDetail(Base):
+    __tablename__ = "route_dataset_details"
+    id = Column(Integer, primary_key=True)
+    route_id = Column(Integer, ForeignKey("routes.id", ondelete="CASCADE"), nullable=False, unique=True)
+    source_id = Column(String, nullable=False, unique=True)
+    origin_area = Column(String, nullable=False)
+    destination_area = Column(String, nullable=False)
+    origin_latitude = Column(Float, nullable=False)
+    origin_longitude = Column(Float, nullable=False)
+    destination_latitude = Column(Float, nullable=False)
+    destination_longitude = Column(Float, nullable=False)
+    distance_km = Column(Float, nullable=False)
+    estimated_duration_minutes = Column(Integer, nullable=False)
+    geometry_wkt = Column(Text, nullable=False)
+    trip_class = Column(String, nullable=False)
+    route_status = Column(String, nullable=False)
+    data_source = Column(String, nullable=False)
+    route = relationship("Route", back_populates="dataset_detail")
+
+
+class StopDatasetDetail(Base):
+    __tablename__ = "stop_dataset_details"
+    id = Column(Integer, primary_key=True)
+    stop_id = Column(Integer, ForeignKey("stops.id", ondelete="CASCADE"), nullable=False, unique=True)
+    source_id = Column(String, nullable=False, unique=True)
+    estimated_arrival_time = Column(String, nullable=False)
+    estimated_departure_time = Column(String, nullable=False)
+    simulated_boarding_count = Column(Integer, nullable=False)
+    simulated_dropoff_count = Column(Integer, nullable=False)
+    data_source = Column(String, nullable=False)
+    stop = relationship("Stop", back_populates="dataset_detail")
+
+
+class TripDatasetDetail(Base):
+    __tablename__ = "trip_dataset_details"
+    id = Column(Integer, primary_key=True)
+    trip_id = Column(Integer, ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, unique=True)
+    source_id = Column(String, nullable=False, unique=True)
+    scheduled_start_at = Column(DateTime, nullable=False)
+    simulated_actual_start_at = Column(DateTime, nullable=False)
+    simulated_actual_arrival_at = Column(DateTime, nullable=False)
+    data_source = Column(String, nullable=False)
+    trip = relationship("Trip", back_populates="dataset_detail")
+
+
+class TripLabel(Base):
+    __tablename__ = "trip_labels"
+    id = Column(Integer, primary_key=True)
+    trip_id = Column(Integer, ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, unique=True)
+    scheduled_start_at = Column(DateTime, nullable=False)
+    simulated_actual_start_at = Column(DateTime, nullable=False)
+    scheduled_arrival_at = Column(DateTime, nullable=False)
+    simulated_actual_arrival_at = Column(DateTime, nullable=False)
+    duration_minutes = Column(Float, nullable=False)
+    route_distance_km = Column(Float, nullable=False)
+    delay_minutes = Column(Float, nullable=False)
+    peak_period = Column(Boolean, nullable=False)
+    day_of_week = Column(String, nullable=False)
+    data_source = Column(String, nullable=False)
+    trip = relationship("Trip", back_populates="label")
 
 
 class EmergencyAlert(Base):
@@ -311,7 +521,8 @@ class Notification(Base):
     event_type = Column(String, nullable=False)
     trip_id = Column(Integer, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
     alert_id = Column(Integer, ForeignKey("emergency_alerts.id", ondelete="SET NULL"), nullable=True)
-    event_key = Column(String, nullable=False, unique=True)
+    # Uniqueness is declared once in __table_args__ above.
+    event_key = Column(String, nullable=False)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
     read_at = Column(DateTime, nullable=True)
 

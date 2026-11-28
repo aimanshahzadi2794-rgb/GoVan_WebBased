@@ -28,10 +28,11 @@ def test_full_trip_and_booking_flow(client):
     b = client.post("/bookings/", json={"route_id": r["id"]}, headers=passenger)
     assert b.status_code == 201
 
-    # A second passenger should be rejected -- capacity is full.
+    # Requests remain pending; trip capacity is reserved at manager approval.
     passenger2 = register_and_login(client, "pax5@govanmail.dev", role="passenger")
     b2 = client.post("/bookings/", json={"route_id": r["id"]}, headers=passenger2)
-    assert b2.status_code == 400
+    assert b2.status_code == 201
+    assert b2.json()["status"] == "pending"
 
     # Admin schedules a trip for the driver.
     t = client.post("/trips/", json={"route_id": r["id"], "driver_id": driver_me["id"]}, headers=admin).json()
@@ -106,9 +107,9 @@ def test_full_trip_and_booking_flow(client):
     assert [point["lat"] for point in completed_path.json()] == [31.5201, 31.5202, 31.522]
 
     passenger_history_path = client.get(f"/trips/{t['id']}/path", headers=passenger)
-    assert passenger_history_path.status_code == 403
+    assert passenger_history_path.status_code == 404
     passenger_stops = client.get(f"/trips/{t['id']}/stops", headers=passenger)
-    assert passenger_stops.status_code == 403
+    assert passenger_stops.status_code == 404
     assert client.post(f"/trips/{t['id']}/start", headers=driver).status_code == 400
     assert client.post(f"/trips/{t['id']}/end", headers=driver).status_code == 400
 
@@ -131,7 +132,7 @@ def test_driver_cannot_control_another_drivers_trip(client):
     resp = client.post(f"/trips/{t['id']}/start", headers=driver_b)
     assert resp.status_code == 404
     path_resp = client.get(f"/trips/{t['id']}/path", headers=driver_b)
-    assert path_resp.status_code == 403
+    assert path_resp.status_code == 404
     stops_resp = client.get(f"/trips/{t['id']}/stops", headers=driver_a)
     assert stops_resp.status_code == 200
     assert client.get(f"/trips/{t['id']}/stops", headers=driver_b).status_code == 404

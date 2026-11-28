@@ -1,35 +1,89 @@
-"""
-Database engine + session setup.
-
-Uses SQLite for the MVP so the project runs with zero external
-infrastructure. Swapping to Postgres later is a one-line change to
-DATABASE_URL since we only use SQLAlchemy's ORM layer (no SQLite-specific
-SQL anywhere in the app).
-"""
+"""Database engine and session configuration for SQLite and PostgreSQL."""
 import os
 from pathlib import Path
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, declarative_base
 
-# Anchor the SQLite file to this file's own directory (backend/), not the
-# current working directory. Without this, running `uvicorn app.main:app`
-# from a different folder each time silently creates a brand new, empty
-# database -- which looks exactly like "my data disappeared".
+from sqlalchemy import MetaData, create_engine, event, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.orm import declarative_base, sessionmaker
+
+
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BACKEND_DIR / "govan.db"
 
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{DEFAULT_DB_PATH}")
+CONSTRAINT_NAMING_CONVENTION = {
+    "ix": "ix_%(table_name)s_%(column_0_name)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
 
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+
+def resolve_database_url(value: str | None = None) -> URL:
+    """Resolve the configured URL and select the explicitly supported PG driver."""
+    raw_url = value or os.getenv("DATABASE_URL")
+    if not raw_url:
+        raw_url = f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
+
+    url = make_url(raw_url)
+    if url.drivername in {"postgres", "postgresql"}:
+        # psycopg 3 is the supported PostgreSQL driver (see requirements.txt).
+        url = url.set(drivername="postgresql+psycopg")
+    elif url.drivername == "postgresql+psycopg2":
+        raise ValueError(
+            "PostgreSQL URLs must use postgresql:// or postgresql+psycopg://; "
+            "psycopg2 is not installed."
+        )
+    elif not url.drivername.startswith("sqlite") and not url.drivername.startswith("postgresql+"):
+        raise ValueError(f"Unsupported DATABASE_URL driver: {url.drivername}")
+    return url
+
+
+def create_database_engine(database_url: str | URL | None = None):
+    """Create an engine with dialect-specific options and SQLite FK enforcement."""
+    url = resolve_database_url(database_url) if isinstance(database_url, str) else database_url
+    url = url or resolve_database_url()
+
+    if url.get_backend_name() == "sqlite":
+        engine = create_engine(
+            url,
+            connect_args={"check_same_thread": False, "timeout": 30},
+        )
+
+        @event.listens_for(engine, "connect")
+        def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
+
+    if url.get_backend_name() == "postgresql":
+        return create_engine(
+            url,
+            pool_pre_ping=True,
+            pool_size=int(os.getenv("DB_POOL_SIZE", "5")),
+            max_overflow=int(os.getenv("DB_MAX_OVERFLOW", "10")),
+            pool_timeout=int(os.getenv("DB_POOL_TIMEOUT", "30")),
+            pool_recycle=int(os.getenv("DB_POOL_RECYCLE", "1800")),
+        )
+
+    raise ValueError(f"Unsupported database backend: {url.get_backend_name()}")
+
+
+DATABASE_URL = resolve_database_url()
+engine = create_database_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-Base = declarative_base()
+Base = declarative_base(metadata=MetaData(naming_convention=CONSTRAINT_NAMING_CONVENTION))
 
 
 def ensure_sqlite_schema():
-    """Add MVP demo columns to an existing SQLite DB without requiring Alembic."""
-    if not DATABASE_URL.startswith("sqlite"):
+    """Apply legacy SQLite-only column patches to an explicitly selected dev DB.
+
+    Alembic is the schema source of truth for new databases. Keep this helper
+    only for development compatibility with existing local SQLite files.
+    """
+    if engine.dialect.name != "sqlite":
         return
 
     with engine.begin() as conn:
@@ -116,9 +170,13 @@ def ensure_sqlite_schema():
 
 
 def get_db():
-    """FastAPI dependency: yields a session, always closes it."""
+    """FastAPI dependency that yields a database session and always closes it."""
     db = SessionLocal()
     try:
+        if engine.dialect.name == "postgresql":
+            # Transaction-scoped setting: safe with transaction poolers and set
+            # before auth dependencies issue their first SELECT on this session.
+            db.execute(text("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"))
         yield db
     finally:
         db.close()
