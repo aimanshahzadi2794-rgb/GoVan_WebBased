@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import List, Literal, Optional
-from pydantic import BaseModel, EmailStr, ConfigDict, Field, model_validator
+import re
+from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator, model_validator
 
 from .models import OrganizationType, UserRole
 
@@ -176,6 +177,77 @@ class OrganizationOut(BaseModel):
     subscription_plan: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationApplicationCreate(BaseModel):
+    organization_name: str = Field(min_length=2, max_length=200)
+    organization_type: OrganizationType
+    contact_person_name: str = Field(min_length=2, max_length=160)
+    contact_email: EmailStr
+    contact_phone: str = Field(min_length=7, max_length=32)
+    city: str = Field(min_length=2, max_length=120)
+    address: str = Field(min_length=5, max_length=500)
+    description: str = Field(min_length=10, max_length=5000)
+
+    @field_validator(
+        "organization_name", "contact_person_name", "contact_phone", "city", "address", "description"
+    )
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("This field cannot be empty")
+        return cleaned
+
+    @field_validator("contact_phone")
+    @classmethod
+    def validate_contact_phone(cls, value: str) -> str:
+        if not re.fullmatch(r"\+?[0-9][0-9 ()\-.]{5,30}", value):
+            raise ValueError("Enter a valid contact phone number")
+        if not 7 <= sum(character.isdigit() for character in value) <= 15:
+            raise ValueError("Phone number must contain between 7 and 15 digits")
+        return value
+
+
+class OrganizationApplicationSubmissionOut(BaseModel):
+    reference: str
+    status: Literal["pending"]
+    submitted_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationApplicationOut(BaseModel):
+    id: int
+    reference: str
+    organization_name: str
+    organization_type: OrganizationType
+    contact_person_name: str
+    contact_email: EmailStr
+    contact_phone: str
+    city: str
+    address: str
+    description: str
+    status: Literal["pending", "approved", "rejected"]
+    submitted_at: datetime
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_id: Optional[int] = None
+    rejection_reason: Optional[str] = None
+    organization_id: Optional[int] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationApplicationReject(BaseModel):
+    rejection_reason: str = Field(min_length=3, max_length=2000)
+
+    @field_validator("rejection_reason")
+    @classmethod
+    def strip_rejection_reason(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("A rejection reason is required")
+        return cleaned
 
 
 class ActivityLogOut(BaseModel):

@@ -27,6 +27,7 @@ env/
 *.sqlite
 *.sqlite3
 *.log
+run-cmds.txt
 
 # Node.js dependencies and generated frontend builds
 node_modules/
@@ -34,7 +35,9 @@ node_modules/
 dist/
 **/dist/
 coverage/
-
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
 # Tool caches
 .vite/
 **/.vite/
@@ -51,3 +54,8 @@ Desktop.ini
 !.vscode/settings.example.json
 *.swp
 *.swo
+
+# Local-only files and datasets
+run-cmds.txt
+ersHpDesktoptraveleaseGoVan_WebBased-maingovan_dataset.venvScriptsactivate.bat
+govan_dataset/

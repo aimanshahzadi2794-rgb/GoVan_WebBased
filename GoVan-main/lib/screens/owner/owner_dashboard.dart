@@ -96,9 +96,11 @@ class OwnerDashboard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
+                      color: Colors.white.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withOpacity(0.5)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.5),
+                      ),
                     ),
                     child: Column(
                       children: [
@@ -149,7 +151,7 @@ class OwnerDashboard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.2),
+                      color: Colors.white.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -277,7 +279,7 @@ class OwnerDashboard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: color.withOpacity(0.1),
+                  color: color.withValues(alpha: 0.1),
                   shape: BoxShape.circle,
                 ),
                 child: Icon(icon, size: 40, color: color),
@@ -736,7 +738,7 @@ class OwnerRoutesScreen extends StatelessWidget {
 
 class OwnerVansScreen extends StatelessWidget {
   final box = GetStorage();
-  var vans = <Map<String, dynamic>>[].obs;
+  final vans = <Map<String, dynamic>>[].obs;
 
   OwnerVansScreen({super.key});
 
@@ -965,7 +967,7 @@ class OwnerCustomersScreen extends StatelessWidget {
 
 class OwnerTripsScreen extends StatelessWidget {
   final box = GetStorage();
-  var trips = <Map<String, dynamic>>[].obs;
+  final trips = <Map<String, dynamic>>[].obs;
 
   OwnerTripsScreen({super.key});
 

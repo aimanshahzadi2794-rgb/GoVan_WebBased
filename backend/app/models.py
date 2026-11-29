@@ -10,7 +10,7 @@ from datetime import date, datetime, timezone
 
 from sqlalchemy import (
     Column, Integer, String, Float, Boolean, DateTime, Date, ForeignKey, Enum, Text, JSON,
-    UniqueConstraint, Index,
+    UniqueConstraint, Index, CheckConstraint, text,
 )
 from sqlalchemy.orm import relationship
 
@@ -57,6 +57,45 @@ class Organization(Base):
     @property
     def service_areas(self):
         return [area.strip() for area in (self.service_areas_text or "").split(";") if area.strip()]
+
+
+class OrganizationApplication(Base):
+    __tablename__ = "organization_applications"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="organization_application_status",
+        ),
+        Index(
+            "uq_pending_organization_application_identity",
+            text("lower(organization_name)"),
+            text("lower(contact_email)"),
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_organization_applications_status_submitted_at", "status", "submitted_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    reference = Column(String(36), nullable=False, unique=True, index=True)
+    organization_name = Column(String(200), nullable=False)
+    organization_type = Column(Enum(OrganizationType), nullable=False)
+    contact_person_name = Column(String(160), nullable=False)
+    contact_email = Column(String(320), nullable=False)
+    contact_phone = Column(String(32), nullable=False)
+    city = Column(String(120), nullable=False)
+    address = Column(String(500), nullable=False)
+    description = Column(Text, nullable=False)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    submitted_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    rejection_reason = Column(Text, nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_id])
+    organization = relationship("Organization")
 
 
 class User(Base):

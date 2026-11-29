@@ -159,7 +159,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(30),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xff00AFC8).withOpacity(0.28),
+                      color: const Color(0xff00AFC8).withValues(alpha: 0.28),
                       blurRadius: 25,
                       offset: const Offset(0, 12),
                     ),
@@ -175,12 +175,12 @@ class RoleSelectionScreen extends StatelessWidget {
                         color: Colors.white,
                         shape: BoxShape.circle,
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.85),
+                          color: Colors.white.withValues(alpha: 0.85),
                           width: 3,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.12),
+                            color: Colors.black.withValues(alpha: 0.12),
                             blurRadius: 18,
                             offset: const Offset(0, 8),
                           ),
@@ -222,7 +222,7 @@ class RoleSelectionScreen extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 15,
                         height: 1.4,
-                        color: Colors.white.withOpacity(0.92),
+                        color: Colors.white.withValues(alpha: 0.92),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -240,7 +240,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(26),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xff00AFC8).withOpacity(0.12),
+                      color: const Color(0xff00AFC8).withValues(alpha: 0.12),
                       blurRadius: 22,
                       offset: const Offset(0, 10),
                     ),

@@ -112,3 +112,8 @@ def require_organization_manager():
 
 def require_platform_admin():
     return require_role("admin", "super_admin")
+
+
+def require_super_admin():
+    """Restrict high-impact platform review actions to Super Admin accounts."""
+    return require_role("super_admin")

@@ -103,6 +103,21 @@ button.secondary {
 }
 button.secondary:hover { background: var(--surface-soft); box-shadow: var(--shadow-sm); }
 
+.website-link {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.website-link:hover { background: var(--surface-soft); }
+
 button.danger { background: var(--danger); }
 button.danger:hover { box-shadow: 0 4px 14px rgba(226, 72, 63, 0.35); }
 

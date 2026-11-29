@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import StatusPill from "../components/StatusPill.jsx";
 import MapView from "../components/MapView.jsx";
@@ -63,11 +64,15 @@ function SectionTitle({ icon, children }) {
 }
 
 export default function AdminDashboard({ user }) {
+  const [searchParams] = useSearchParams();
   const platformAdmin = ["admin", "super_admin"].includes(user.role);
   const visibleTabs = platformAdmin
     ? TABS
     : TABS.filter((tabName) => tabName !== "Organizations");
-  const [tab, setTab] = useState("Overview");
+  const requestedTab = searchParams.get("tab");
+  const [tab, setTab] = useState(
+    requestedTab?.toLowerCase() === "organizations" && platformAdmin ? "Organizations" : "Overview",
+  );
   const [vehicles, setVehicles] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [users, setUsers] = useState([]);

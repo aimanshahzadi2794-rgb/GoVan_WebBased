@@ -207,7 +207,7 @@ class CustomerOptionsScreen extends StatelessWidget {
         border: Border.all(color: const Color(0xffD8F3F7)),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xff00AFC8).withOpacity(0.08),
+            color: const Color(0xff00AFC8).withValues(alpha: 0.08),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -257,7 +257,7 @@ class CustomerOptionsScreen extends StatelessWidget {
           width: 34,
           height: 34,
           decoration: BoxDecoration(
-            color: const Color(0xff00AFC8).withOpacity(0.10),
+            color: const Color(0xff00AFC8).withValues(alpha: 0.10),
             borderRadius: BorderRadius.circular(10),
           ),
           child: Icon(icon, size: 18, color: const Color(0xff00AFC8)),
@@ -310,7 +310,7 @@ class CustomerOptionsScreen extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xff00AFC8).withOpacity(0.10),
+              color: const Color(0xff00AFC8).withValues(alpha: 0.10),
               blurRadius: 18,
               offset: const Offset(0, 8),
             ),
@@ -339,7 +339,7 @@ class CustomerOptionsScreen extends StatelessWidget {
                       fontSize: 13,
                       height: 1.35,
                       color: filled
-                          ? Colors.white.withOpacity(0.90)
+                          ? Colors.white.withValues(alpha: 0.90)
                           : Colors.grey.shade600,
                     ),
                   ),
@@ -354,8 +354,8 @@ class CustomerOptionsScreen extends StatelessWidget {
               height: 35,
               decoration: BoxDecoration(
                 color: filled
-                    ? Colors.white.withOpacity(0.20)
-                    : const Color(0xff00AFC8).withOpacity(0.10),
+                    ? Colors.white.withValues(alpha: 0.20)
+                    : const Color(0xff00AFC8).withValues(alpha: 0.10),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -395,7 +395,9 @@ class CustomerOptionsScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xff00AFC8).withOpacity(0.10),
+                            color: const Color(
+                              0xff00AFC8,
+                            ).withValues(alpha: 0.10),
                             blurRadius: 12,
                             offset: const Offset(0, 6),
                           ),
@@ -463,7 +465,7 @@ class CustomerOptionsScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(30),
                   boxShadow: [
                     BoxShadow(
-                      color: const Color(0xff00AFC8).withOpacity(0.25),
+                      color: const Color(0xff00AFC8).withValues(alpha: 0.25),
                       blurRadius: 24,
                       offset: const Offset(0, 12),
                     ),
@@ -481,7 +483,7 @@ class CustomerOptionsScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.10),
+                            color: Colors.black.withValues(alpha: 0.10),
                             blurRadius: 14,
                             offset: const Offset(0, 6),
                           ),
@@ -520,7 +522,7 @@ class CustomerOptionsScreen extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.45,
-                        color: Colors.white.withOpacity(0.90),
+                        color: Colors.white.withValues(alpha: 0.90),
                       ),
                     ),
                   ],

@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import inspect, text
 
 from .database import BACKEND_DIR, Base, engine, ensure_sqlite_schema
-from .routers import auth, vehicles, drivers, routes, trips, bookings, alerts, maintenance, users, organizations, reports, guardian, audit
+from .routers import auth, vehicles, drivers, routes, trips, bookings, alerts, maintenance, users, organizations, reports, guardian, audit, organization_applications
 from .routers import geocode, demo, schools
 from .routers import notifications
 
@@ -106,6 +106,7 @@ app.include_router(geocode.router)
 app.include_router(demo.router)
 app.include_router(users.router)
 app.include_router(organizations.router)
+app.include_router(organization_applications.router)
 app.include_router(reports.router)
 app.include_router(guardian.router)
 app.include_router(audit.router)
