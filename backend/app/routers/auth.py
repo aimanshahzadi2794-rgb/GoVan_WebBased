@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -10,7 +9,7 @@ from sqlalchemy import text
 
 from .. import models, schemas
 from ..database import get_db
-from ..auth import hash_password, verify_password, create_access_token
+from ..auth import hash_action_token, hash_password, verify_password, create_access_token
 from ..deps import get_current_user
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -19,7 +18,7 @@ PASSWORD_RESET_EXPIRE_MINUTES = 30
 
 
 def _password_reset_hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+    return hash_action_token(token)
 
 
 @router.get("/bootstrap-status")

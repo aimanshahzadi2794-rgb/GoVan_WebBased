@@ -89,6 +89,7 @@ class OrganizationApplication(Base):
     description = Column(Text, nullable=False)
     status = Column(String(16), nullable=False, default="pending", server_default="pending")
     submitted_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
     reviewed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     rejection_reason = Column(Text, nullable=True)
@@ -96,6 +97,106 @@ class OrganizationApplication(Base):
 
     reviewed_by = relationship("User", foreign_keys=[reviewed_by_id])
     organization = relationship("Organization")
+    workflow_state = relationship(
+        "OrganizationApplicationWorkflow",
+        uselist=False,
+        cascade="all, delete-orphan",
+        back_populates="application",
+    )
+
+    def _ensure_workflow_state(self):
+        if self.workflow_state is None:
+            self.workflow_state = OrganizationApplicationWorkflow()
+        return self.workflow_state
+
+    @property
+    def email_verified_at(self):
+        return self.workflow_state.email_verified_at if self.workflow_state else None
+
+    @email_verified_at.setter
+    def email_verified_at(self, value):
+        self._ensure_workflow_state().email_verified_at = value
+
+    @property
+    def fleet_manager_id(self):
+        return self.workflow_state.fleet_manager_id if self.workflow_state else None
+
+    @fleet_manager_id.setter
+    def fleet_manager_id(self, value):
+        self._ensure_workflow_state().fleet_manager_id = value
+
+    @property
+    def provisioned_at(self):
+        return self.workflow_state.provisioned_at if self.workflow_state else None
+
+    @provisioned_at.setter
+    def provisioned_at(self, value):
+        self._ensure_workflow_state().provisioned_at = value
+
+    @property
+    def provisioned_by_id(self):
+        return self.workflow_state.provisioned_by_id if self.workflow_state else None
+
+    @provisioned_by_id.setter
+    def provisioned_by_id(self, value):
+        self._ensure_workflow_state().provisioned_by_id = value
+
+
+class OrganizationApplicationWorkflow(Base):
+    """Optional verification/provisioning state kept additive to the app row."""
+    __tablename__ = "organization_application_workflows"
+    __table_args__ = (
+        Index("ix_organization_application_workflows_fleet_manager_id", "fleet_manager_id", unique=True),
+        Index("ix_organization_application_workflows_provisioned_by_id", "provisioned_by_id"),
+    )
+
+    application_id = Column(
+        Integer,
+        ForeignKey("organization_applications.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
+    fleet_manager_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    provisioned_at = Column(DateTime(timezone=True), nullable=True)
+    provisioned_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    application = relationship("OrganizationApplication", back_populates="workflow_state")
+    fleet_manager = relationship("User", foreign_keys=[fleet_manager_id])
+    provisioned_by = relationship("User", foreign_keys=[provisioned_by_id])
+
+
+class OrganizationApplicationToken(Base):
+    __tablename__ = "organization_application_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('email_verification', 'applicant_status', 'fleet_manager_activation')",
+            name="organization_application_token_purpose",
+        ),
+        CheckConstraint(
+            "(purpose = 'fleet_manager_activation' AND user_id IS NOT NULL) OR "
+            "(purpose != 'fleet_manager_activation' AND user_id IS NULL)",
+            name="organization_application_token_target",
+        ),
+        Index("ix_org_application_tokens_app_purpose", "application_id", "purpose"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    application_id = Column(
+        Integer,
+        ForeignKey("organization_applications.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    purpose = Column(String(32), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+    application = relationship("OrganizationApplication")
+    user = relationship("User")
 
 
 class User(Base):

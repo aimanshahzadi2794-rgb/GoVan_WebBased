@@ -1,3 +1,6 @@
+import pytest
+
+
 def test_register_passenger_and_login(client):
     r = client.post("/auth/register", json={
         "name": "Passenger One", "email": "passenger@govanmail.dev", "password": "Passw0rd!", "role": "passenger"
@@ -41,6 +44,24 @@ def test_only_first_admin_can_register(client):
         "username": "admin@govanmail.dev", "password": "Passw0rd!"
     })
     assert login.status_code == 200
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Security gap: unauthenticated bootstrap registration accepts the caller's "
+        "requested super_admin role; replace this with an out-of-band bootstrap flow."
+    ),
+)
+def test_public_bootstrap_cannot_let_caller_claim_super_admin(client):
+    response = client.post("/auth/register", json={
+        "name": "Untrusted First User",
+        "email": "untrusted-first-user@example.com",
+        "password": "Passw0rd!",
+        "role": "super_admin",
+    })
+
+    assert response.status_code == 403
 
 
 def test_login_wrong_password_rejected(client):

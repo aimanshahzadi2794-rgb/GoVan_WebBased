@@ -7,6 +7,7 @@ refresh tokens, no OAuth providers, no MFA -- those are documented as
 later hardening, not MVP scope (see NFR-SEC in the SRS for the full
 target).
 """
+import hashlib
 import os
 import secrets
 import warnings
@@ -30,6 +31,16 @@ ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 8  # 8 hour session, MVP-simple
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+
+
+def generate_action_token() -> str:
+    """Generate a 256-bit URL-safe token for one-time account actions."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_action_token(token: str) -> str:
+    """Return the non-reversible lookup hash used by action-token records."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def hash_password(password: str) -> str:

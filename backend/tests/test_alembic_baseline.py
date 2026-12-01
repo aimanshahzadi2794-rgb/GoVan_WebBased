@@ -10,7 +10,7 @@ import pytest
 BACKEND = Path(__file__).resolve().parents[1]
 ROOT = BACKEND.parent
 BASELINE = "f9ede49136c8"
-HEAD = "3c91d7e42a6b"
+HEAD = "a82f9c614d30"
 
 
 def _run(db: Path, *args: str, ok: bool = True):
@@ -45,7 +45,7 @@ def test_fresh_baseline_has_global_vehicle_plate_uniqueness_and_safe_downgrade(t
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0] == HEAD
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert len(tables - {"alembic_version"}) == 27
+        assert len(tables - {"alembic_version"}) == 29
     _insert_vehicle(db, "UNIQUE-1")
     with pytest.raises(sqlite3.IntegrityError):
         _insert_vehicle(db, "UNIQUE-1")

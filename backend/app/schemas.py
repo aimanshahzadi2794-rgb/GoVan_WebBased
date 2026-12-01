@@ -210,9 +210,8 @@ class OrganizationApplicationCreate(BaseModel):
 
 
 class OrganizationApplicationSubmissionOut(BaseModel):
-    reference: str
-    status: Literal["pending"]
-    submitted_at: datetime
+    message: str
+    email_delivery_configured: bool
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -230,10 +229,14 @@ class OrganizationApplicationOut(BaseModel):
     description: str
     status: Literal["pending", "approved", "rejected"]
     submitted_at: datetime
+    email_verified_at: Optional[datetime] = None
     reviewed_at: Optional[datetime] = None
     reviewed_by_id: Optional[int] = None
     rejection_reason: Optional[str] = None
     organization_id: Optional[int] = None
+    fleet_manager_id: Optional[int] = None
+    provisioned_at: Optional[datetime] = None
+    provisioned_by_id: Optional[int] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -248,6 +251,44 @@ class OrganizationApplicationReject(BaseModel):
         if not cleaned:
             raise ValueError("A rejection reason is required")
         return cleaned
+
+
+class ApplicantVerificationRequest(BaseModel):
+    token: str = Field(min_length=40, max_length=128)
+
+
+class ApplicantVerificationResendRequest(BaseModel):
+    reference: str = Field(min_length=36, max_length=36)
+    email: EmailStr
+
+
+class PublicOrganizationApplicationStatus(BaseModel):
+    reference: str
+    status: Literal["pending", "approved", "rejected"]
+    submitted_at: datetime
+    last_status_update: datetime
+
+
+class ApplicantVerificationOut(BaseModel):
+    status_access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_at: datetime
+    application: PublicOrganizationApplicationStatus
+
+
+class FleetManagerProvisionOut(BaseModel):
+    application_reference: str
+    user_id: int
+    email: EmailStr
+    role: Literal["fleet_manager"]
+    organization_id: int
+    is_active: bool
+    activation_email_status: Literal["sent", "not_configured", "failed", "already_active"]
+
+
+class FleetManagerActivationRequest(BaseModel):
+    token: str = Field(min_length=40, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class ActivityLogOut(BaseModel):
