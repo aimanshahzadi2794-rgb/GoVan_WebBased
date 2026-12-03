@@ -50,7 +50,7 @@ def _trip_response(trip: models.Trip):
 
 
 def _ensure_trip_read_access(trip: models.Trip, user: models.User, db: Session):
-    if user.role in {models.UserRole.admin, models.UserRole.super_admin}:
+    if user.role == models.UserRole.super_admin:
         return
     if user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
         ensure_organization_access(user, trip.route.organization_id)
@@ -135,7 +135,7 @@ def list_trips(
             models.Trip.id.in_(assigned_trip_ids),
             models.Trip.service_date.is_not(None),
         )
-    elif user.role in {models.UserRole.admin, models.UserRole.super_admin}:
+    elif user.role == models.UserRole.super_admin:
         pass
     elif user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
         if user.organization_id is None:

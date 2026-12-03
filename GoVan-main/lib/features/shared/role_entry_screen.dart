@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import '../../app/theme/auth_theme.dart';
 import '../../app/widgets/auth/auth_button.dart';
 import '../../app/widgets/auth/auth_field.dart';
 import '../../app/widgets/auth/auth_scaffold.dart';
-import '../../app/widgets/auth/social_auth.dart';
 import 'auth/forgot_password_screen.dart';
-import 'auth/phone_screen.dart';
 import 'api_auth.dart';
 import 'design_system.dart';
 import 'models.dart';
@@ -25,7 +22,6 @@ class RoleEntryScreen extends StatefulWidget {
 
 class _RoleEntryScreenState extends State<RoleEntryScreen> {
   _EntryMode _mode = _EntryMode.welcome;
-  UserRole? _demoRole;
   UserRole _signupRole = UserRole.student;
 
   final _name = TextEditingController();
@@ -36,8 +32,11 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
   final _signupForm = GlobalKey<FormState>();
 
   bool _loading = false;
-  bool _demoMode = false;
+  bool _organizationsLoading = false;
   String? _error;
+  String? _notice;
+  List<Map<String, dynamic>> _organizations = [];
+  int? _selectedOrganizationId;
 
   AuthService get _auth => widget.auth ?? authService;
 
@@ -54,7 +53,29 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     setState(() {
       _mode = next;
       _error = null;
+      _notice = null;
     });
+    if (next == _EntryMode.signup && _organizations.isEmpty) {
+      _loadOrganizations();
+    }
+  }
+
+  Future<void> _loadOrganizations() async {
+    setState(() => _organizationsLoading = true);
+    try {
+      final organizations = await _auth.organizationOptions();
+      if (!mounted) return;
+      setState(() {
+        _organizations = organizations;
+        if (_selectedOrganizationId == null && organizations.isNotEmpty) {
+          _selectedOrganizationId = organizations.first['id'] as int;
+        }
+      });
+    } on ApiFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _organizationsLoading = false);
+    }
   }
 
   Future<void> _login() async {
@@ -76,19 +97,33 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
 
   Future<void> _register() async {
     if (_loading || !_signupForm.currentState!.validate()) return;
+    final organizationId = _selectedOrganizationId;
+    if (organizationId == null) {
+      setState(
+        () => _error = 'Select an organization before requesting access.',
+      );
+      return;
+    }
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final user = await _auth.register(
+      await _auth.requestOrganizationMembership(
         name: _name.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
         role: _apiRole(_signupRole),
+        organizationId: organizationId,
       );
       if (!mounted) return;
-      _goToUserWorkspace(user);
+      setState(() {
+        _mode = _EntryMode.login;
+        _password.clear();
+        _confirmPassword.clear();
+        _notice =
+            'Request sent. You can sign in after the organization admin approves it.';
+      });
     } on ApiFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -118,28 +153,10 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     UserRole.driver => 'driver',
   };
 
-  String _label(UserRole role) => switch (role) {
-    UserRole.student => 'Student / Passenger',
-    UserRole.guardian => 'Parent / Guardian',
-    UserRole.driver => 'Driver',
-  };
-
   IconData _icon(UserRole role) => switch (role) {
     UserRole.student => Icons.school_rounded,
     UserRole.guardian => Icons.family_restroom_rounded,
     UserRole.driver => Icons.directions_bus_filled_rounded,
-  };
-
-  String _subtitle(UserRole role) => switch (role) {
-    UserRole.student => 'Book rides and track your school trips',
-    UserRole.guardian => 'Monitor your children\'s safe journeys',
-    UserRole.driver => 'Manage trips, attendance & routes',
-  };
-
-  String _route(UserRole role) => switch (role) {
-    UserRole.student => '/student',
-    UserRole.guardian => '/guardian',
-    UserRole.driver => '/driver',
   };
 
   @override
@@ -167,7 +184,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           : () => _switchMode(_EntryMode.welcome),
       topBanner: Column(
         children: [
-          const DemoBanner(),
           if (widget.startupError != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -199,9 +215,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
-  void _socialTap(String provider) =>
-      showDemoMessage(context, '$provider sign-in is coming soon.');
-
   Widget _buildWelcomeActions() {
     return Column(
       key: const ValueKey('welcome'),
@@ -217,52 +230,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           outlined: true,
           onPressed: () => _switchMode(_EntryMode.signup),
         ),
-        const SizedBox(height: 12),
-        AuthButton(
-          label: 'Enter Demo Mode',
-          icon: Icons.play_circle_outline_rounded,
-          outlined: true,
-          onPressed: () => setState(() {
-            _demoMode = true;
-            _demoRole = UserRole.student;
-          }),
-        ),
-        if (_demoMode) ...[
-          const SizedBox(height: 28),
-          Text('CONTINUE AS', style: AuthText.caption.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.1,
-          )),
-          const SizedBox(height: 12),
-          for (var i = 0; i < UserRole.values.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child:
-                  _RoleTile(
-                        icon: _icon(UserRole.values[i]),
-                        title: _label(UserRole.values[i]),
-                        subtitle: _subtitle(UserRole.values[i]),
-                        selected: UserRole.values[i] == _demoRole,
-                        onTap: () =>
-                            setState(() => _demoRole = UserRole.values[i]),
-                      )
-                      .animate(delay: (80 * i).ms)
-                      .fadeIn(duration: 280.ms)
-                      .slideX(begin: 0.04, end: 0, duration: 280.ms),
-            ),
-          const SizedBox(height: 12),
-          AuthButton(
-            label: 'Open demo workspace',
-            icon: Icons.arrow_forward_rounded,
-            onPressed: _demoRole == null
-                ? null
-                : () => Navigator.pushNamedAndRemoveUntil(
-                    context,
-                    _route(_demoRole!),
-                    (r) => false,
-                  ),
-          ),
-        ],
       ],
     );
   }
@@ -321,28 +288,16 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
                 isLoading: _loading,
                 onPressed: _login,
               ),
+              if (_notice != null) ...[
+                const SizedBox(height: 14),
+                _inlineNotice(_notice!),
+              ],
               if (_error != null) ...[
                 const SizedBox(height: 14),
                 _inlineError(_error!),
               ],
             ],
           ),
-        ),
-        const SizedBox(height: 22),
-        const AuthOrDivider(),
-        const SizedBox(height: 16),
-        SocialAuthRow(onTap: _socialTap),
-        const SizedBox(height: 16),
-        AuthButton(
-          label: 'Continue with phone number',
-          icon: Icons.phone_iphone_rounded,
-          outlined: true,
-          onPressed: _loading
-              ? null
-              : () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const PhoneScreen()),
-                ),
         ),
         const SizedBox(height: 18),
         _switchRow(
@@ -387,7 +342,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
               AuthField(
                 controller: _name,
                 label: 'Full name',
-                hint: 'Ayesha Khan',
+                hint: 'Your full name',
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.name],
                 validator: (v) => v == null || v.trim().length < 2
@@ -404,6 +359,42 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
                 autofillHints: const [AutofillHints.email],
                 validator: _validateEmail,
               ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<int>(
+                initialValue: _selectedOrganizationId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Organization'),
+                hint: Text(
+                  _organizationsLoading
+                      ? 'Loading organizations...'
+                      : 'Select your organization',
+                ),
+                items: _organizations
+                    .map(
+                      (organization) => DropdownMenuItem<int>(
+                        value: organization['id'] as int,
+                        child: Text(
+                          organization['name'] as String,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _organizationsLoading
+                    ? null
+                    : (value) =>
+                          setState(() => _selectedOrganizationId = value),
+                validator: (value) =>
+                    value == null ? 'Select your organization' : null,
+              ),
+              if (!_organizationsLoading && _organizations.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'No organizations are available yet.',
+                    style: AuthText.caption,
+                  ),
+                ),
               const SizedBox(height: 16),
               AuthField(
                 controller: _password,
@@ -429,9 +420,9 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
               ),
               const SizedBox(height: 24),
               AuthButton(
-                label: 'Create account',
-                isLoading: _loading,
-                onPressed: _register,
+                label: 'Request to join organization',
+                isLoading: _loading || _organizationsLoading,
+                onPressed: _organizations.isEmpty ? null : _register,
               ),
               if (_error != null) ...[
                 const SizedBox(height: 14),
@@ -440,10 +431,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
             ],
           ),
         ),
-        const SizedBox(height: 22),
-        const AuthOrDivider(),
-        const SizedBox(height: 16),
-        SocialAuthRow(onTap: _socialTap),
         const SizedBox(height: 18),
         _switchRow(
           'Already have an account? ',
@@ -463,6 +450,15 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         child: Text(action, style: AuthText.link),
       ),
     ],
+  );
+
+  Widget _inlineNotice(String message) => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE7F8EF),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Text(message, style: const TextStyle(color: Color(0xFF176B42))),
   );
 
   String? _validateEmail(String? v) {
@@ -608,81 +604,6 @@ class _RoleChip extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    ),
-  );
-}
-
-class _RoleTile extends StatelessWidget {
-  const _RoleTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: selected
-              ? AuthColors.primary.withValues(alpha: .08)
-              : Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? AuthColors.primary : AuthColors.fieldBorder,
-            width: selected ? 1.8 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: AuthColors.primary.withValues(alpha: selected ? .14 : .08),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: AuthColors.primary),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: AuthText.label.copyWith(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: AuthText.caption),
-                ],
-              ),
-            ),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.arrow_forward_ios_rounded,
-              size: selected ? 22 : 14,
-              color: selected ? AuthColors.primary : AuthColors.body,
-            ),
-          ],
-        ),
       ),
     ),
   );

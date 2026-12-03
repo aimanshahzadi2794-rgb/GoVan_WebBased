@@ -13,7 +13,7 @@ from app.models import Base  # noqa: E402
 
 BASELINE_REVISION = "f9ede49136c8"
 DATASET_REVISION = "b85a1479640d"
-HEAD_REVISION = "d7c2a91b4e60"
+HEAD_REVISION = "f3a7c9d2e610"
 STAGE_REVISIONS = {
     "baseline": BASELINE_REVISION,
     "dataset": DATASET_REVISION,

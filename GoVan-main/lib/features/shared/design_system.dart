@@ -4,34 +4,6 @@ import '../../app/theme/govan_colors.dart';
 // Re-export GoVanColors so existing imports from design_system.dart keep working.
 export '../../app/theme/govan_colors.dart';
 
-class DemoBanner extends StatelessWidget {
-  const DemoBanner({super.key});
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-    decoration: BoxDecoration(
-      color: GoVanColors.skySurface,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      children: [
-        Icon(Icons.science_outlined, size: 16, color: GoVanColors.sky),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            'DEMO DATA · Not live vehicle or service information',
-            style: TextStyle(
-              fontSize: 11,
-              color: GoVanColors.navy,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class SurfaceCard extends StatelessWidget {
   const SurfaceCard({
     super.key,

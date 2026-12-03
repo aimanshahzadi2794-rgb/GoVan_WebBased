@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GoVan – Smarter journeys. Safer rides.</title>
 <meta name="description" content="GoVan coordinates school and organization transport for students, guardians and drivers.">
+<link rel="icon" type="image/svg+xml" href="assets/govan_logo.svg">
 <script src="config.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -111,6 +112,15 @@ header{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.86);backdro
 .dl .btn[aria-disabled="true"]{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#AEB5D0}
 .dl .btn-fill{box-shadow:none}
 
+/* organization enrollment */
+.enroll-section{background:var(--grad)}
+.enroll-card{max-width:760px;margin:0 auto;padding:32px;background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:0 24px 60px rgba(14,19,48,.10)}
+.enroll-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.enroll-grid .wide{grid-column:1/-1}
+.form-status{min-height:1.5em;font-size:.9rem;line-height:1.5}
+.form-status.error{color:#b42318}
+.form-status.success{color:#087f70}
+
 /* contact */
 .contact .wrap{display:grid;grid-template-columns:1fr 1fr;gap:56px}
 .info{list-style:none;padding:0;margin-top:24px;display:grid;gap:10px;font-size:.95rem}
@@ -129,6 +139,8 @@ footer nav{display:flex;gap:20px}
   .links{display:none}
   .hero .wrap,.contact .wrap{grid-template-columns:1fr}
   .roles,.steps,.fgrid{grid-template-columns:1fr}
+  .enroll-grid{grid-template-columns:1fr}
+  .enroll-grid .wide{grid-column:auto}
   .role+.role{padding-left:0;border-left:0;border-top:1px solid var(--line)}
   .phone{transform:none;margin-top:16px}
   .hero.photo .hero-bg{object-position:70% bottom}
@@ -227,6 +239,39 @@ footer nav{display:flex;gap:20px}
   </div>
 </section>
 
+<section class="enroll-section" id="enroll">
+  <div class="wrap">
+    <div class="head">
+      <h2>Enroll your organization</h2>
+      <p>A Super Admin reviews each new organization application. Once approved, the listed contact can create an Organization Admin account using the same email.</p>
+    </div>
+    <div class="enroll-card">
+      <form id="enrollForm">
+        <div class="enroll-grid">
+          <label>Organization name<input name="organization_name" required minlength="2" maxlength="200" autocomplete="organization"></label>
+          <label>Organization type
+            <select name="organization_type" required>
+              <option value="">Choose a type</option>
+              <option value="school">School</option>
+              <option value="university">University</option>
+              <option value="company">Company</option>
+              <option value="fleet_owner">Fleet owner</option>
+            </select>
+          </label>
+          <label>Contact person<input name="contact_person_name" required minlength="2" maxlength="160" autocomplete="name"></label>
+          <label>Contact email<input name="contact_email" type="email" required maxlength="320" autocomplete="email"></label>
+          <label>Contact phone<input name="contact_phone" type="tel" required minlength="7" maxlength="32" autocomplete="tel" placeholder="+92 300 1234567"></label>
+          <label>City<input name="city" required minlength="2" maxlength="120" autocomplete="address-level2"></label>
+          <label class="wide">Address<input name="address" required minlength="5" maxlength="500" autocomplete="street-address"></label>
+          <label class="wide">Tell us about your transport needs<textarea name="description" required minlength="10" maxlength="5000"></textarea></label>
+        </div>
+        <p id="enrollStatus" class="form-status" role="status" aria-live="polite"></p>
+        <button class="btn btn-fill" type="submit">Submit organization application</button>
+      </form>
+    </div>
+  </div>
+</section>
+
 <section class="dl" id="download">
   <div class="wrap">
     <div>
@@ -272,10 +317,11 @@ footer nav{display:flex;gap:20px}
 <script>
 /* ============ EDIT THESE ============ */
 const CONFIG = {
-  logo: "assets/govan_logo.jpg",          // your logo path
+  logo: "assets/govan_logo.svg",          // GoVan logo from admin-web/public
   heroImage: "assets/hero-bus.png",        // bus photo; if missing, the phone mockup shows instead
   heroAlt: "A school bus on its morning route",
   adminWebUrl: window.GOVAN_CONFIG?.adminWebUrl || "http://localhost:5173",
+  apiBaseUrl: window.GOVAN_CONFIG?.apiBaseUrl || "http://localhost:8000",
   privacyUrl: "#", termsUrl: "#",
   playStoreUrl: "",                        // leave empty = “Not yet published”
   appStoreUrl: "",                         // paste real link when live
@@ -297,9 +343,8 @@ if (CONFIG.heroImage) {
 }
 
 const map = {privacy: CONFIG.privacyUrl, terms: CONFIG.termsUrl};
-const adminOrganizationsUrl = new URL("./?tab=organizations", `${CONFIG.adminWebUrl.replace(/\/+$/, "")}/`).toString();
 $$("[data-link]").forEach(a => a.href = map[a.dataset.link] || "#");
-$$('[data-link="enroll"]').forEach(a => a.href = adminOrganizationsUrl);
+$$('[data-link="enroll"]').forEach(a => a.href = "#enroll");
 $$('[data-link="login"]').forEach(a => a.href = new URL("./", `${CONFIG.adminWebUrl.replace(/\/+$/, "")}/`).toString());
 
 const stores = {android: [CONFIG.playStoreUrl, "Google Play"], ios: [CONFIG.appStoreUrl, "App Store"]};
@@ -320,6 +365,47 @@ $("#form").addEventListener("submit", e => {
   const body = `Name: ${d.name}\nEmail: ${d.email}\nOrganization: ${d.org}\n\n${d.msg}`;
   location.href = `mailto:${CONFIG.contactEmail}?subject=${encodeURIComponent("GoVan enquiry")}&body=${encodeURIComponent(body)}`;
 });
+
+$("#enrollForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const status = $("#enrollStatus");
+  button.disabled = true;
+  button.textContent = "Submitting...";
+  status.className = "form-status";
+  status.textContent = "";
+  try {
+    const response = await fetch(`${CONFIG.apiBaseUrl.replace(/\/+$/, "")}/organization-applications/`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const detail = Array.isArray(result.detail)
+        ? result.detail.map(item => item.msg).join("; ")
+        : result.detail || "The application could not be submitted.";
+      throw new Error(detail);
+    }
+    status.classList.add("success");
+    status.textContent = result.message || "Application received. The Super Admin can now review it.";
+    form.reset();
+  } catch (error) {
+    status.classList.add("error");
+    if (location.protocol === "file:") {
+      status.textContent = "This page was opened directly from your files. Start the website server and open http://localhost:5180/ so the browser can submit the application. Do not add file:// to CORS.";
+    } else if (error instanceof TypeError || error.message === "Failed to fetch") {
+      status.textContent = `Cannot reach the GoVan API at ${CONFIG.apiBaseUrl}. Make sure the backend is running and CORS allows ${location.origin}, then try again.`;
+    } else {
+      status.textContent = error.message || "Could not submit the application. Please try again.";
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = "Submit organization application";
+  }
+});
+
 </script>
 </body>
 </html>

@@ -2,4 +2,5 @@
 // Keep the local value for development when admin-web runs on Vite's default port.
 window.GOVAN_CONFIG = {
   adminWebUrl: "http://localhost:5173",
+  apiBaseUrl: "http://localhost:8000",
 };

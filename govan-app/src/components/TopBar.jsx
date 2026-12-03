@@ -5,8 +5,8 @@ export default function TopBar({ user, onLogout }) {
   return (
     <div className="topbar">
       <div className="brand">
-        <img src="/logo.svg" alt="TravelEase" />
-        TravelEase
+        <img src="/logo.svg" alt="GoVan" />
+        GoVan
       </div>
       <div className="user-chip">
         <NotificationsBell />

@@ -106,7 +106,7 @@ def test_public_user_cannot_list_or_review_applications(client):
 
 
 def test_legacy_admin_cannot_review_applications(client):
-    admin = register_and_login(client, "legacy-admin@example.com", role="admin")
+    admin = register_and_login(client, "legacy-admin@example.com", role="legacy_admin")
     submitted = submit(client)
     application_id = _application_id_by_email("samira@northstar.example")
     assert client.get("/organization-applications/", headers=admin).status_code == 403

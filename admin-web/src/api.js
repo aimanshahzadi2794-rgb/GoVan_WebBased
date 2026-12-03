@@ -1,4 +1,29 @@
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
+const BASE_URL = configuredBaseUrl || (import.meta.env.DEV
+  ? `${window.location.protocol}//${window.location.hostname}:8000`
+  : window.location.origin);
+if (import.meta.env.PROD && new URL(BASE_URL, window.location.href).protocol !== "https:") {
+  throw new Error("Configure the production API URL to use HTTPS.");
+}
+
+function formatDetail(detail, fallback) {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return fallback;
+
+  const messages = detail.map((issue) => {
+    const field = Array.isArray(issue?.loc) ? issue.loc.at(-1) : null;
+    const message = String(issue?.msg || "Invalid value.");
+    if (field === "email" && /not a valid email address/i.test(message)) {
+      return "Please enter a valid email address.";
+    }
+    if (field === "password" && issue?.type === "string_too_short") {
+      return "Password must be at least 8 characters.";
+    }
+    const label = field ? `${String(field).replaceAll("_", " ")}: ` : "";
+    return `${label}${message}`;
+  });
+  return messages.filter(Boolean).join(" ") || fallback;
+}
 
 function authHeaders() {
   const token = localStorage.getItem("govan_token");
@@ -10,11 +35,11 @@ async function handle(res) {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      detail = formatDetail(body.detail, detail);
     } catch (e) {
       // response had no JSON body; keep statusText
     }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new Error(formatDetail(detail, res.statusText));
   }
   if (res.status === 204) return null;
   return res.json();
@@ -55,8 +80,52 @@ export const api = {
     return this.get("/auth/bootstrap-status");
   },
 
+  async bootstrapAdmin(payload, token) {
+    const res = await fetch(`${BASE_URL}/auth/bootstrap-admin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-GoVan-Bootstrap-Token": token,
+      },
+      body: JSON.stringify(payload),
+    });
+    return handle(res);
+  },
+
+  async getOrganizationSignupOptions() {
+    return this.get("/auth/organization-options");
+  },
+
+  async createOrganizationAdminAccount(payload) {
+    return this.post("/auth/organization-admin-signup", payload);
+  },
+
   async getUsers() {
     return this.get("/users/");
+  },
+
+  async getOrganizationAdminRequests() {
+    return this.get("/users/organization-admin-requests");
+  },
+
+  async getMemberRegistrationRequests() {
+    return this.get("/users/member-registration-requests");
+  },
+
+  async approveMemberRegistrationRequest(requestId) {
+    return this.post(`/users/member-registration-requests/${requestId}/approve`);
+  },
+
+  async rejectMemberRegistrationRequest(requestId) {
+    return this.post(`/users/member-registration-requests/${requestId}/reject`);
+  },
+
+  async approveOrganizationAdminRequest(userId) {
+    return this.post(`/users/${userId}/approve-organization-admin`);
+  },
+
+  async rejectOrganizationAdminRequest(userId) {
+    return this.del(`/users/${userId}/organization-admin-request`);
   },
 
   async createUser(payload) {
@@ -81,6 +150,18 @@ export const api = {
 
   async getOrganizations() {
     return this.get("/organizations/");
+  },
+
+  async getOrganizationApplications() {
+    return this.get("/organization-applications/");
+  },
+
+  async approveOrganizationApplication(applicationId) {
+    return this.post(`/organization-applications/${applicationId}/approve`);
+  },
+
+  async rejectOrganizationApplication(applicationId, rejection_reason) {
+    return this.post(`/organization-applications/${applicationId}/reject`, { rejection_reason });
   },
 
   async createOrganization(payload) {

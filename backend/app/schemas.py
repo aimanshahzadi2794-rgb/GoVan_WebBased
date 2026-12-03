@@ -14,8 +14,50 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8)
     # Manager roles are created by an authenticated administrator, never through
     # the public registration form.
-    role: Literal["admin", "super_admin", "passenger", "driver", "guardian"] = "passenger"
+    role: Literal["super_admin", "passenger", "driver", "guardian"] = "passenger"
     organization_id: Optional[int] = None
+
+
+class AdminBootstrapCreate(BaseModel):
+    name: str
+    email: EmailStr
+    password: str = Field(min_length=8)
+class OrganizationAdminSignup(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    email: EmailStr
+    password: str = Field(min_length=8)
+    organization_id: int = Field(gt=0)
+
+
+class OrganizationSignupOptionOut(BaseModel):
+    id: int
+    name: str
+    type: OrganizationType
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationAdminSignupOut(BaseModel):
+    message: str
+
+
+class OrganizationMemberSignup(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    email: EmailStr
+    password: str = Field(min_length=8)
+    role: Literal["passenger", "driver", "guardian"]
+    organization_id: int = Field(gt=0)
+
+
+class OrganizationMemberRequestOut(BaseModel):
+    id: int
+    name: str
+    email: EmailStr
+    role: str
+    organization_id: int
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminUserCreate(BaseModel):

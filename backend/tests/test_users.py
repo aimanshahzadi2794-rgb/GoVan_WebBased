@@ -1,28 +1,42 @@
-def test_first_admin_bootstrap_and_registration_lockout(client):
+def test_first_admin_bootstrap_and_registration_lockout(client, monkeypatch):
+    from .conftest import TEST_ADMIN_BOOTSTRAP_TOKEN
+
+    monkeypatch.setenv("GOVAN_ADMIN_BOOTSTRAP_TOKEN", TEST_ADMIN_BOOTSTRAP_TOKEN)
     status = client.get("/auth/bootstrap-status")
     assert status.status_code == 200
-    assert status.json() == {"needs_first_admin": True}
+    assert status.json() == {
+        "needs_first_admin": True,
+        "admin_bootstrap_enabled": True,
+        "legacy_admin_present": False,
+    }
 
-    first_admin = client.post("/auth/register", json={
-        "name": "First Admin",
-        "email": "first-admin@example.com",
-        "password": "Passw0rd!",
-        "role": "admin",
+    headers = {"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN}
+    first_admin = client.post("/auth/bootstrap-admin", headers=headers, json={
+        "name": "First Admin", "email": "first-admin@example.com", "password": "Passw0rd!",
     })
     assert first_admin.status_code == 201
-    assert first_admin.json()["role"] == "admin"
+    assert first_admin.json()["role"] == "super_admin"
 
     status = client.get("/auth/bootstrap-status")
-    assert status.json() == {"needs_first_admin": False}
+    assert status.json() == {
+        "needs_first_admin": False,
+        "admin_bootstrap_enabled": True,
+        "legacy_admin_present": False,
+    }
 
-    second_admin = client.post("/auth/register", json={
+    second_admin = client.post("/auth/bootstrap-admin", headers=headers, json={
         "name": "Second Admin",
         "email": "second-admin@example.com",
         "password": "Passw0rd!",
-        "role": "admin",
     })
     assert second_admin.status_code == 403
-    assert second_admin.json()["detail"] == "The first administrator has already been created"
+    assert second_admin.json()["detail"] == "The first Super Admin has already been created"
+
+    public_admin = client.post("/auth/register", json={
+        "name": "Public Admin", "email": "public-admin@example.com",
+        "password": "Passw0rd!", "role": "admin",
+    })
+    assert public_admin.status_code == 422
 
 
 def test_admin_can_manage_users_but_not_demote_or_deactivate_self(client):

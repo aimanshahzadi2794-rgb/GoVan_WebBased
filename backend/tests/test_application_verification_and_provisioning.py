@@ -18,6 +18,7 @@ def clear_public_limiter():
 
 def capture_email_links(monkeypatch):
     outbox = []
+    monkeypatch.setattr("app.routers.organization_applications.email_delivery_configured", lambda _kind: True)
 
     def send(**kwargs):
         outbox.append(kwargs)
@@ -227,7 +228,7 @@ def test_resend_endpoint_does_not_disclose_application_or_email_existence(client
 def test_only_super_admin_can_provision_verified_approved_application(client, monkeypatch):
     outbox = capture_email_links(monkeypatch)
     super_admin = register_and_login(client, "provision-admin@example.com", role="super_admin")
-    admin = register_and_login(client, "legacy-admin-provision@example.com", role="admin")
+    admin = register_and_login(client, "legacy-admin-provision@example.com", role="legacy_admin")
     application_id, reference = submit_application(client)
     assert client.post(
         f"/organization-applications/{application_id}/approve",

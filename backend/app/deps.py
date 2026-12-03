@@ -8,7 +8,7 @@ from . import models
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
-PLATFORM_ADMIN_ROLES = {models.UserRole.admin, models.UserRole.super_admin}
+PLATFORM_ADMIN_ROLES = {models.UserRole.super_admin}
 ORGANIZATION_MANAGER_ROLES = {
     models.UserRole.organization_admin,
     models.UserRole.fleet_manager,
@@ -79,6 +79,11 @@ def get_current_user(
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if user is None or not user.is_active:
         raise credentials_error
+    if user.role in ORGANIZATION_MANAGER_ROLES and user.organization_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This administrator account is not assigned to an organization",
+        )
     if user.organization_id is not None and user.role not in PLATFORM_ADMIN_ROLES:
         organization = db.get(models.Organization, user.organization_id)
         if organization is None or not organization.is_active:
@@ -107,11 +112,11 @@ def require_role(*allowed_roles: str):
 
 
 def require_organization_manager():
-    return require_role("admin", "super_admin", "organization_admin", "fleet_manager")
+    return require_role("super_admin", "organization_admin", "fleet_manager")
 
 
 def require_platform_admin():
-    return require_role("admin", "super_admin")
+    return require_role("super_admin")
 
 
 def require_super_admin():

@@ -28,7 +28,8 @@ class _FakeApiClient extends ApiClient {
     String method,
     Object? data,
     bool form,
-  ) _handler;
+  )
+  _handler;
 
   @override
   Future<Response<dynamic>> request(
@@ -36,100 +37,109 @@ class _FakeApiClient extends ApiClient {
     String method = 'GET',
     Object? data,
     bool form = false,
-  }) =>
-      _handler(path, method, data, form);
+  }) => _handler(path, method, data, form);
 }
 
 void main() {
-  test('AuthService.register posts to /auth/register then logs in', () async {
-    final calls = <(String, String, Object?, bool)>[];
-    final store = _MemoryTokenStore();
-    final api = _FakeApiClient((path, method, data, form) async {
-      calls.add((path, method, data, form));
-      if (path == '/auth/register') {
-        return Response(
-          requestOptions: RequestOptions(path: path),
-          statusCode: 201,
-          data: {
-            'id': 11,
-            'name': 'Sara Ali',
-            'email': 'sara@school.edu',
-            'role': 'guardian',
-          },
-        );
-      }
-      if (path == '/auth/login') {
-        return Response(
-          requestOptions: RequestOptions(path: path),
-          statusCode: 200,
-          data: {
-            'access_token': 'jwt-token-123',
-            'user': {
-              'id': 11,
+  test(
+    'member signup submits an organization approval request without signing in',
+    () async {
+      final calls = <(String, String, Object?, bool)>[];
+      final store = _MemoryTokenStore();
+      final api = _FakeApiClient((path, method, data, form) async {
+        calls.add((path, method, data, form));
+        if (path == '/auth/organization-options') {
+          return Response(
+            requestOptions: RequestOptions(path: path),
+            data: [
+              {'id': 22, 'name': 'North School'},
+            ],
+          );
+        }
+        if (path == '/auth/member-signup') {
+          return Response(
+            requestOptions: RequestOptions(path: path),
+            statusCode: 202,
+            data: {
+              'id': 31,
               'name': 'Sara Ali',
               'email': 'sara@school.edu',
               'role': 'guardian',
+              'organization_id': 22,
+              'created_at': '2026-12-03T10:00:00Z',
             },
-          },
-        );
-      }
-      throw UnimplementedError(path);
-    });
+          );
+        }
+        throw UnimplementedError(path);
+      });
 
-    final auth = AuthService(storage: store, api: api);
-    final user = await auth.register(
-      name: 'Sara Ali',
-      email: 'sara@school.edu',
-      password: 'Password123',
-      role: 'guardian',
-    );
-
-    expect(user.role, 'guardian');
-    expect(await store.read(), 'jwt-token-123');
-    expect(calls.length, 2);
-    expect(calls[0].$1, '/auth/register');
-    expect(calls[0].$2, 'POST');
-    expect(calls[0].$3, {
-      'name': 'Sara Ali',
-      'email': 'sara@school.edu',
-      'password': 'Password123',
-      'role': 'guardian',
-    });
-    expect(calls[1].$1, '/auth/login');
-    expect(calls[1].$4, isTrue);
-  });
-
-  test('AuthService.register surfaces server failure without faking success',
-      () async {
-    final store = _MemoryTokenStore();
-    final api = _FakeApiClient((path, method, data, form) async {
-      throw ApiFailure('Email already registered', statusCode: 400);
-    });
-    final auth = AuthService(storage: store, api: api);
-
-    await expectLater(
-      auth.register(
+      final auth = AuthService(storage: store, api: api);
+      await auth.requestOrganizationMembership(
         name: 'Sara Ali',
         email: 'sara@school.edu',
         password: 'Password123',
-        role: 'passenger',
-      ),
-      throwsA(
-        isA<ApiFailure>().having(
-          (e) => e.message,
-          'message',
-          'Email already registered',
-        ),
-      ),
-    );
-    expect(auth.user, isNull);
-    expect(await store.read(), isNull);
-  });
+        role: 'guardian',
+        organizationId: 22,
+      );
 
-  testWidgets('Signup validation, role selection, navigation, and real error',
-      (tester) async {
+      expect(auth.user, isNull);
+      expect(await store.read(), isNull);
+      expect(calls.length, 1);
+      expect(calls.single.$1, '/auth/member-signup');
+      expect(calls.single.$2, 'POST');
+      expect(calls.single.$3, {
+        'name': 'Sara Ali',
+        'email': 'sara@school.edu',
+        'password': 'Password123',
+        'role': 'guardian',
+        'organization_id': 22,
+      });
+    },
+  );
+
+  test(
+    'member signup surfaces a server failure without faking success',
+    () async {
+      final store = _MemoryTokenStore();
+      final api = _FakeApiClient((path, method, data, form) async {
+        throw ApiFailure('Email already registered', statusCode: 400);
+      });
+      final auth = AuthService(storage: store, api: api);
+
+      await expectLater(
+        auth.requestOrganizationMembership(
+          name: 'Sara Ali',
+          email: 'sara@school.edu',
+          password: 'Password123',
+          role: 'passenger',
+          organizationId: 22,
+        ),
+        throwsA(
+          isA<ApiFailure>().having(
+            (e) => e.message,
+            'message',
+            'Email already registered',
+          ),
+        ),
+      );
+      expect(auth.user, isNull);
+      expect(await store.read(), isNull);
+    },
+  );
+
+  testWidgets('Signup validation, role selection, navigation, and real error', (
+    tester,
+  ) async {
     final store = _MemoryTokenStore();
     final api = _FakeApiClient((path, method, data, form) async {
+      if (path == '/auth/organization-options') {
+        return Response(
+          requestOptions: RequestOptions(path: path),
+          data: [
+            {'id': 22, 'name': 'North School'},
+          ],
+        );
+      }
       throw ApiFailure('Email already registered', statusCode: 400);
     });
     final auth = AuthService(storage: store, api: api);
@@ -158,7 +168,10 @@ void main() {
     await tester.pumpAndSettle();
 
     // Submit empty form -> validation messages
-    final submitBtn = find.widgetWithText(FilledButton, 'Create account');
+    final submitBtn = find.widgetWithText(
+      FilledButton,
+      'Request to join organization',
+    );
     await tester.ensureVisible(submitBtn);
     await tester.pumpAndSettle();
     await tester.tap(submitBtn);
@@ -166,22 +179,10 @@ void main() {
     expect(find.text('Enter your full name'), findsOneWidget);
 
     // Fill valid fields
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'Sara Ali',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(1),
-      'sara@school.edu',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(2),
-      'Password123',
-    );
-    await tester.enterText(
-      find.byType(TextFormField).at(3),
-      'Password123',
-    );
+    await tester.enterText(find.byType(TextFormField).at(0), 'Sara Ali');
+    await tester.enterText(find.byType(TextFormField).at(1), 'sara@school.edu');
+    await tester.enterText(find.byType(TextFormField).at(2), 'Password123');
+    await tester.enterText(find.byType(TextFormField).at(3), 'Password123');
 
     await tester.ensureVisible(submitBtn);
     await tester.pumpAndSettle();
@@ -201,8 +202,9 @@ void main() {
     expect(find.text('Welcome Back'), findsOneWidget);
   });
 
-  testWidgets('GoVanLogo renders official logo asset and fallback slot',
-      (tester) async {
+  testWidgets('GoVanLogo renders official logo asset and fallback slot', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -227,21 +229,47 @@ void main() {
     expect(find.byIcon(Icons.route_rounded), findsOneWidget);
   });
 
-  testWidgets('Dashboards render cleanly on compact Android width (320px)',
-      (tester) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
+  testWidgets(
+    'Dashboards render cleanly on compact and standard Android widths',
+    (tester) async {
+      final dashboardAuth = AuthService(
+        storage: _MemoryTokenStore(),
+        api: _FakeApiClient((path, method, data, form) async {
+          if (path == '/auth/me') {
+            return Response(
+              requestOptions: RequestOptions(path: path),
+              data: {
+                'id': 1,
+                'name': 'Ayesha',
+                'email': 'a@example.test',
+                'role': 'passenger',
+              },
+            );
+          }
+          return Response(
+            requestOptions: RequestOptions(path: path),
+            data: [],
+          );
+        }),
+      );
+      for (final width in [320.0, 390.0]) {
+        tester.view.physicalSize = Size(width, 780);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RoleHomeScreen(role: UserRole.student, auth: dashboardAuth),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Dashboard overflowed at ${width.toInt()}px.',
+        );
+        expect(find.text('Hello, Ayesha'), findsOneWidget);
+      }
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
-    });
-
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: RoleHomeScreen(role: UserRole.student),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Good morning, Ayesha'), findsOneWidget);
-  });
+    },
+  );
 }

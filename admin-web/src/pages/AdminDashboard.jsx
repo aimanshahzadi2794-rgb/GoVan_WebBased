@@ -8,6 +8,12 @@ import LocationLabel from "../components/LocationLabel.jsx";
 const TABS = ["Overview", "Vehicles", "Drivers", "Routes", "Trips", "Demo Control Center", "History", "Reports", "Users", "Organizations", "Alerts", "Audit"];
 
 const ICON_SHAPES = {
+  organization: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="2" />
+      <path d="M8 7h2m4 0h2M8 11h2m4 0h2M8 15h2m4 0h2M10 21v-3h4v3" />
+    </>
+  ),
   vehicle: (
     <>
       <rect x="1" y="3" width="15" height="13" />
@@ -65,18 +71,19 @@ function SectionTitle({ icon, children }) {
 
 export default function AdminDashboard({ user }) {
   const [searchParams] = useSearchParams();
-  const platformAdmin = ["admin", "super_admin"].includes(user.role);
-  const visibleTabs = platformAdmin
-    ? TABS
-    : TABS.filter((tabName) => tabName !== "Organizations");
+  const superAdmin = user.role === "super_admin";
+  const visibleTabs = TABS.filter((tabName) => tabName !== "Organizations" || superAdmin);
   const requestedTab = searchParams.get("tab");
   const [tab, setTab] = useState(
-    requestedTab?.toLowerCase() === "organizations" && platformAdmin ? "Organizations" : "Overview",
+    requestedTab?.toLowerCase() === "organizations" && superAdmin ? "Organizations" : "Overview",
   );
   const [vehicles, setVehicles] = useState([]);
   const [drivers, setDrivers] = useState([]);
   const [users, setUsers] = useState([]);
+  const [organizationAdminRequests, setOrganizationAdminRequests] = useState([]);
+  const [memberRegistrationRequests, setMemberRegistrationRequests] = useState([]);
   const [organizations, setOrganizations] = useState([]);
+  const [organizationApplications, setOrganizationApplications] = useState([]);
   const [organizationFilter, setOrganizationFilter] = useState("");
   const [routes, setRoutes] = useState([]);
   const [trips, setTrips] = useState([]);
@@ -84,10 +91,12 @@ export default function AdminDashboard({ user }) {
   const [fleetSummary, setFleetSummary] = useState(null);
   const [error, setError] = useState("");
   const [initialLoading, setInitialLoading] = useState(true);
+  const selectedOrganization = organizations.find((organization) => organization.id === Number(organizationFilter)) || null;
+  const scopedOrganizations = selectedOrganization ? [selectedOrganization] : organizations;
 
   async function refreshAll() {
     try {
-      const [v, d, r, t, a, fs, u, o] = await Promise.all([
+      const [v, d, r, t, a, fs, u, o, signupRequests, applications, memberRequests] = await Promise.all([
         api.get("/vehicles/"),
         api.get("/drivers/"),
         api.get("/routes/"),
@@ -96,6 +105,9 @@ export default function AdminDashboard({ user }) {
         api.get("/vehicles/summary"),
         api.getUsers(),
         api.getOrganizations(),
+        user.role === "super_admin" ? api.getOrganizationAdminRequests() : Promise.resolve([]),
+        user.role === "super_admin" ? api.getOrganizationApplications() : Promise.resolve([]),
+        user.role === "organization_admin" ? api.getMemberRegistrationRequests() : Promise.resolve([]),
       ]);
       setVehicles(v);
       setDrivers(d);
@@ -105,6 +117,9 @@ export default function AdminDashboard({ user }) {
       setFleetSummary(fs);
       setUsers(u);
       setOrganizations(o);
+      setOrganizationAdminRequests(signupRequests);
+      setOrganizationApplications(applications);
+      setMemberRegistrationRequests(memberRequests);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -121,24 +136,35 @@ export default function AdminDashboard({ user }) {
     return () => clearInterval(interval);
   }, []);
 
-  const openAlertsCount = alerts.filter((a) => a.status === "open").length;
   const hasOrganizationFilter = organizationFilter !== "";
-  const matchesOrganization = (record) => !hasOrganizationFilter
-    || (organizationFilter === "unassigned"
-      ? record.organization_id == null
-      : record.organization_id === Number(organizationFilter));
+  const matchesOrganization = (record) => {
+    if (superAdmin && !hasOrganizationFilter) return false;
+    if (!hasOrganizationFilter) return true;
+    return record.organization_id === Number(organizationFilter);
+  };
   const filteredVehicles = vehicles.filter(matchesOrganization);
+  const filteredDrivers = drivers.filter(matchesOrganization);
+  const filteredUsers = users.filter(matchesOrganization);
   const filteredRoutes = routes.filter(matchesOrganization);
   const filteredRouteIds = new Set(filteredRoutes.map((route) => route.id));
   const filteredTrips = hasOrganizationFilter
     ? trips.filter((trip) => filteredRouteIds.has(trip.route_id))
-    : trips;
+    : (superAdmin ? [] : trips);
+  const filteredAlerts = alerts.filter((alert) => {
+    if (!hasOrganizationFilter) return !superAdmin;
+    if (alert.organization_id != null) return alert.organization_id === Number(organizationFilter);
+    const trip = trips.find((item) => item.id === alert.trip_id);
+    if (trip) return filteredRouteIds.has(trip.route_id);
+    const raisedBy = users.find((item) => item.id === alert.raised_by_id);
+    return raisedBy?.organization_id === Number(organizationFilter);
+  });
+  const filteredOrganizationAdminRequests = organizationAdminRequests.filter(matchesOrganization);
   const activeTripsCount = filteredTrips.filter((trip) => trip.status === "active").length;
+  const filteredOpenAlertsCount = filteredAlerts.filter((alert) => alert.status === "open").length;
 
   useEffect(() => {
     if (
       organizationFilter
-      && organizationFilter !== "unassigned"
       && !organizations.some((organization) => organization.id === Number(organizationFilter))
     ) {
       setOrganizationFilter("");
@@ -148,18 +174,49 @@ export default function AdminDashboard({ user }) {
   return (
     <div className="container">
     <div className="page-hero">
-  <h2>Fleet command center</h2>
-  <p className="hero-sub">Live view of your vehicles, drivers, routes and trips.</p>
-  <div className="hero-chips">
-    <span className="hero-chip">{filteredVehicles.length} vehicles</span>
-    <span className="hero-chip">{drivers.length} drivers</span>
-    <span className="hero-chip">{activeTripsCount} active trips</span>
-    {openAlertsCount > 0 && <span className="hero-chip alert">{openAlertsCount} open alerts</span>}
-  </div>
-  <svg className="hero-route-line" viewBox="0 0 700 40" preserveAspectRatio="none">
-    <path d="M -10 30 C 100 10, 200 38, 320 18 C 440 -2, 560 28, 710 12" stroke="#fff" strokeWidth="2" strokeDasharray="1 10" strokeLinecap="round" fill="none" />
-  </svg>
-</div>
+      <h2>{superAdmin ? "Super Admin Control Center" : "Fleet command center"}</h2>
+      <p className="hero-sub">
+        {superAdmin
+          ? selectedOrganization
+            ? `Viewing ${selectedOrganization.name}.`
+            : "Manage organizations and view their operations."
+          : "Live view of your vehicles, drivers, routes and trips."}
+      </p>
+      {(!superAdmin || hasOrganizationFilter) && (
+        <div className="hero-chips">
+          <span className="hero-chip">{filteredVehicles.length} vehicles</span>
+          <span className="hero-chip">{filteredDrivers.length} drivers</span>
+          <span className="hero-chip">{activeTripsCount} active trips</span>
+          {filteredOpenAlertsCount > 0 && <span className="hero-chip alert">{filteredOpenAlertsCount} open alerts</span>}
+        </div>
+      )}
+      <svg className="hero-route-line" viewBox="0 0 700 40" preserveAspectRatio="none">
+        <path d="M -10 30 C 100 10, 200 38, 320 18 C 440 -2, 560 28, 710 12" stroke="#fff" strokeWidth="2" strokeDasharray="1 10" strokeLinecap="round" fill="none" />
+      </svg>
+    </div>
+      {superAdmin && (
+        <section className="organization-scope card" aria-label="Choose dashboard organization">
+          <div>
+            <h3>Select an organization to see its details</h3>
+          </div>
+          <select
+            id="organization-filter"
+            aria-label="Choose organization for dashboard"
+            value={organizationFilter}
+            onChange={(event) => {
+              setOrganizationFilter(event.target.value);
+              if (event.target.value) setTab("Overview");
+            }}
+          >
+            <option value="">Select an organization</option>
+            {organizations.map((organization) => (
+              <option key={organization.id} value={organization.id}>
+                {organization.name}{organization.is_active ? "" : " · suspended"}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
       <div className="tabs">
         {visibleTabs.map((t) => (
           <div key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
@@ -168,83 +225,106 @@ export default function AdminDashboard({ user }) {
         ))}
       </div>
 
-      {platformAdmin && <div className="inline-form" style={{ marginBottom: 16 }}>
-        <label htmlFor="organization-filter">Organization</label>
-        <select
-          id="organization-filter"
-          value={organizationFilter}
-          onChange={(event) => setOrganizationFilter(event.target.value)}
-        >
-          <option value="">All organizations</option>
-          {organizations.map((organization) => (
-            <option key={organization.id} value={organization.id}>{organization.name}</option>
-          ))}
-          <option value="unassigned">Unassigned</option>
-        </select>
-      </div>}
-
       {error && <div className="error-text" role="alert">{error}</div>}
 
       {initialLoading ? (
         <div className="card" role="status" aria-live="polite">Loading {tab.toLowerCase()} data...</div>
       ) : (
       <>
-      {tab === "Overview" && (
+      {superAdmin && !hasOrganizationFilter && tab !== "Organizations" ? (
+        <OrganizationEmptyState
+          hasOrganizations={organizations.length > 0}
+          onManageOrganizations={() => setTab("Organizations")}
+        />
+      ) : (
+      <>
+      {tab === "Overview" && (!superAdmin || hasOrganizationFilter) && (
         <Overview
           vehicles={filteredVehicles}
-          drivers={drivers}
+          drivers={filteredDrivers}
           routes={filteredRoutes}
           trips={filteredTrips}
-          alerts={alerts}
+          alerts={filteredAlerts}
           fleetSummary={hasOrganizationFilter ? null : fleetSummary}
         />
       )}
-      {tab === "Vehicles" && (
+      {tab === "Vehicles" && (!superAdmin || hasOrganizationFilter) && (
         <VehiclesTab
+          key={`vehicles-${organizationFilter}`}
           vehicles={filteredVehicles}
           routes={filteredRoutes}
           trips={filteredTrips}
-          organizations={organizations}
+          organizations={scopedOrganizations}
+          selectedOrganizationId={superAdmin && hasOrganizationFilter ? Number(organizationFilter) : null}
           onChange={refreshAll}
           setError={setError}
         />
       )}
-      {tab === "Drivers" && (
-        <DriversTab drivers={drivers} vehicles={vehicles} trips={trips} onChange={refreshAll} setError={setError} />
+      {tab === "Drivers" && (!superAdmin || hasOrganizationFilter) && (
+        <DriversTab drivers={filteredDrivers} vehicles={filteredVehicles} trips={filteredTrips} onChange={refreshAll} setError={setError} />
       )}
-      {tab === "Routes" && (
+      {tab === "Routes" && (!superAdmin || hasOrganizationFilter) && (
         <RoutesTab
+          key={`routes-${organizationFilter}`}
           routes={filteredRoutes}
           vehicles={filteredVehicles}
           trips={filteredTrips}
-          organizations={organizations}
+          organizations={scopedOrganizations}
+          selectedOrganizationId={superAdmin && hasOrganizationFilter ? Number(organizationFilter) : null}
           onChange={refreshAll}
           setError={setError}
         />
       )}
-      {tab === "Trips" && <TripsTab trips={filteredTrips} routes={filteredRoutes} drivers={drivers} onChange={refreshAll} setError={setError} />}
-      {tab === "Demo Control Center" && <DemoControlCenter />}
-      {tab === "History" && <HistoryTab trips={filteredTrips} routes={filteredRoutes} drivers={drivers} setError={setError} />}
-      {tab === "Reports" && (
+      {tab === "Trips" && (!superAdmin || hasOrganizationFilter) && <TripsTab trips={filteredTrips} routes={filteredRoutes} drivers={filteredDrivers} onChange={refreshAll} setError={setError} />}
+      {tab === "Demo Control Center" && (!superAdmin || hasOrganizationFilter) && <DemoControlCenter selectedOrganization={selectedOrganization} />}
+      {tab === "History" && (!superAdmin || hasOrganizationFilter) && <HistoryTab trips={filteredTrips} routes={filteredRoutes} drivers={filteredDrivers} setError={setError} />}
+      {tab === "Reports" && (!superAdmin || hasOrganizationFilter) && (
         <ReportsTab
           routes={filteredRoutes}
           vehicles={filteredVehicles}
-          drivers={drivers}
+          drivers={filteredDrivers}
           organizationFilter={organizationFilter}
           setError={setError}
         />
       )}
-      {tab === "Users" && <UsersTab users={users} organizations={organizations} currentUser={user} onChange={refreshAll} setError={setError} />}
-      {platformAdmin && tab === "Organizations" && <OrganizationsTab organizations={organizations} onChange={refreshAll} setError={setError} />}
-      {tab === "Alerts" && <AlertsTab alerts={alerts} onChange={refreshAll} setError={setError} />}
-      {tab === "Audit" && <AuditTab users={users} setError={setError} />}
+      {tab === "Users" && (!superAdmin || hasOrganizationFilter) && <UsersTab key={`users-${organizationFilter}`} users={filteredUsers} organizations={scopedOrganizations} organizationAdminRequests={filteredOrganizationAdminRequests} memberRegistrationRequests={memberRegistrationRequests} currentUser={user} organizationFilter={organizationFilter} onChange={refreshAll} setError={setError} />}
+      {superAdmin && tab === "Organizations" && <OrganizationsTab organizations={organizations} applications={organizationApplications} onChange={refreshAll} setError={setError} />}
+      {tab === "Alerts" && (!superAdmin || hasOrganizationFilter) && <AlertsTab alerts={filteredAlerts} onChange={refreshAll} setError={setError} />}
+      {tab === "Audit" && (!superAdmin || hasOrganizationFilter) && <AuditTab users={filteredUsers} organizationFilter={organizationFilter} superAdmin={superAdmin} setError={setError} />}
+      </>
+      )}
       </>
       )}
     </div>
   );
 }
 
-function DemoControlCenter() {
+function OrganizationEmptyState({ hasOrganizations, onManageOrganizations }) {
+  return (
+    <section className="organization-empty-state" aria-labelledby="organization-empty-title">
+      <div className="organization-empty-art" aria-hidden="true">
+        <span className="organization-orbit organization-orbit-one" />
+        <span className="organization-orbit organization-orbit-two" />
+        <span className="organization-orbit-dot organization-orbit-dot-one" />
+        <span className="organization-orbit-dot organization-orbit-dot-two" />
+        <div className="organization-art-icon"><Icon name="organization" size={36} /></div>
+        <div className="organization-art-route"><Icon name="route" size={17} /></div>
+      </div>
+      <div className="organization-empty-copy">
+        <h3 id="organization-empty-title">
+          {hasOrganizations ? "No organization selected" : "No organizations yet"}
+        </h3>
+        <div className="organization-empty-actions">
+          <button type="button" className="secondary" onClick={onManageOrganizations}>
+            Manage organizations
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DemoControlCenter({ selectedOrganization }) {
   const [status, setStatus] = useState(null);
   const [comparison, setComparison] = useState(null);
   const [clusters, setClusters] = useState(null);
@@ -254,6 +334,7 @@ function DemoControlCenter() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [gps, setGps] = useState([]);
+  const isDemoOrganization = !selectedOrganization || selectedOrganization.name === "GoVan Lahore Demo Fleet";
   async function refresh() {
     try {
       const nextStatus = await api.get("/demo/status"); setStatus(nextStatus);
@@ -263,7 +344,15 @@ function DemoControlCenter() {
       }
     } catch (error) { setMessage(error.message); }
   }
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (!isDemoOrganization) {
+      setStatus(null);
+      setMapData({ routes: [] });
+      setEta(null);
+      return;
+    }
+    refresh();
+  }, [selectedOrganization?.id]);
   useEffect(() => {
     if (status?.simulation !== "running") return undefined;
     const timer = setInterval(async () => {
@@ -287,6 +376,12 @@ function DemoControlCenter() {
   }
   const manager = ["fleet_manager", "organization_admin"].includes(api.currentUser()?.role);
   const markers = gps.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map((p) => ({...p, label: `Simulated vehicle ${p.trip_id}`}));
+  if (!isDemoOrganization) {
+    return <section className="card demo-center">
+      <SectionTitle icon="route">Demo Control Center</SectionTitle>
+      <div className="empty-state">Demo data belongs to GoVan Lahore Demo Fleet. Select that organization to view its controls and records.</div>
+    </section>;
+  }
   return <section className="card demo-center">
     <SectionTitle icon="route">Demo Control Center</SectionTitle>
     <p>Explicit demo environment · simulated GPS · operational records remain in their organization.</p>
@@ -348,11 +443,7 @@ function ReportsTab({ routes, vehicles, drivers, organizationFilter, setError })
           route_id: routeId,
           vehicle_id: vehicleId,
           driver_id: driverId,
-          ...(organizationFilter === "unassigned"
-            ? { unassigned_organization: true }
-            : organizationFilter
-              ? { organization_id: organizationFilter }
-              : {}),
+          ...(organizationFilter ? { organization_id: organizationFilter } : {}),
         };
         const result = await api.getReportSummary(filters);
         if (!cancelled) setReport(result);
@@ -397,7 +488,7 @@ function ReportsTab({ routes, vehicles, drivers, organizationFilter, setError })
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `travelease-trip-report-${fromDate}-to-${toDate}.csv`;
+    link.download = `govan-trip-report-${fromDate}-to-${toDate}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -659,11 +750,11 @@ function StatCard({ label, value, icon, tone = "blue" }) {
   );
 }
 
-function VehiclesTab({ vehicles, routes, trips, organizations, onChange, setError }) {
+function VehiclesTab({ vehicles, routes, trips, organizations, selectedOrganizationId, onChange, setError }) {
   const [plate, setPlate] = useState("");
   const [model, setModel] = useState("");
   const [capacity, setCapacity] = useState(12);
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useState(selectedOrganizationId ? String(selectedOrganizationId) : "");
   const [search, setSearch] = useState("");
   const [editingVehicleId, setEditingVehicleId] = useState(null);
   const [vehicleEdit, setVehicleEdit] = useState({});
@@ -686,7 +777,7 @@ function VehiclesTab({ vehicles, routes, trips, organizations, onChange, setErro
       setPlate("");
       setModel("");
       setCapacity(12);
-      setOrganizationId("");
+      setOrganizationId(selectedOrganizationId ? String(selectedOrganizationId) : "");
       onChange();
     } catch (err) {
       setError(err.message);
@@ -789,11 +880,15 @@ function VehiclesTab({ vehicles, routes, trips, organizations, onChange, setErro
           value={capacity}
           onChange={(e) => setCapacity(e.target.value)}
         />
-        <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)}>
-          <option value="">No organization</option>
-          {organizations.map((organization) => (
+        <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} disabled={Boolean(selectedOrganizationId)}>
+          {selectedOrganizationId ? organizations.map((organization) => (
             <option key={organization.id} value={organization.id}>{organization.name}</option>
-          ))}
+          )) : <>
+            <option value="">No organization</option>
+            {organizations.map((organization) => (
+              <option key={organization.id} value={organization.id}>{organization.name}</option>
+            ))}
+          </>}
         </select>
         <button type="submit">Add vehicle</button>
       </form>
@@ -902,8 +997,9 @@ function VehiclesTab({ vehicles, routes, trips, organizations, onChange, setErro
                           <select
                             value={vehicleEdit.organization_id}
                             onChange={(event) => setVehicleEdit({ ...vehicleEdit, organization_id: event.target.value })}
+                            disabled={Boolean(selectedOrganizationId)}
                           >
-                            <option value="">No organization</option>
+                            {!selectedOrganizationId && <option value="">No organization</option>}
                             {organizations.map((organization) => (
                               <option key={organization.id} value={organization.id}>{organization.name}</option>
                             ))}
@@ -1053,7 +1149,18 @@ function DriversTab({ drivers, vehicles, trips, onChange, setError }) {
       ) : filteredDrivers.length === 0 ? (
         <div className="empty-state">No drivers match &quot;{search}&quot;.</div>
       ) : (
-        <table>
+        <div className="drivers-table-wrap">
+        <table className="drivers-table">
+          <colgroup>
+            <col style={{ width: "10%" }} />
+            <col style={{ width: "14%" }} />
+            <col style={{ width: "16%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "13%" }} />
+            <col style={{ width: "15%" }} />
+            <col style={{ width: "7%" }} />
+            <col style={{ width: "10%" }} />
+          </colgroup>
           <thead>
             <tr>
               <th>Name</th>
@@ -1115,21 +1222,28 @@ function DriversTab({ drivers, vehicles, trips, onChange, setError }) {
             })}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
 }
 
-function UsersTab({ users, organizations, currentUser, onChange, setError }) {
+function UsersTab({ users, organizations, organizationAdminRequests, memberRegistrationRequests, currentUser, organizationFilter, onChange, setError }) {
   const platformAdmin = ["admin", "super_admin"].includes(currentUser.role);
+  const superAdmin = currentUser.role === "super_admin";
+  const pendingOrgAdminUsers = organizationAdminRequests;
+  const pendingMemberUsers = memberRegistrationRequests;
+  const managedUsers = users.filter(
+    (userItem) => !superAdmin || userItem.role !== "organization_admin" || userItem.is_active,
+  );
   const roleOptions = platformAdmin
-    ? [["super_admin", "Super Admin"], ["organization_admin", "Organization Admin"], ["fleet_manager", "Fleet Manager"], ["driver", "Driver"], ["passenger", "Passenger"], ["guardian", "Guardian"], ["admin", "Legacy Admin"]]
+    ? [["super_admin", "Super Admin"], ["organization_admin", "Organization Admin"], ["fleet_manager", "Fleet Manager"], ["driver", "Driver"], ["passenger", "Passenger"], ["guardian", "Guardian"]]
     : [["driver", "Driver"], ["passenger", "Passenger"], ["guardian", "Guardian"]];
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("passenger");
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useState(organizationFilter || "");
   const [edits, setEdits] = useState({});
   const [busy, setBusy] = useState(false);
   const [linkingPassengerId, setLinkingPassengerId] = useState(null);
@@ -1155,7 +1269,7 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
       setEmail("");
       setPassword("");
       setRole("passenger");
-      setOrganizationId("");
+      setOrganizationId(organizationFilter || "");
       await onChange();
     } catch (err) {
       setError(err.message);
@@ -1193,6 +1307,43 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
       await onChange();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function approveOrgAdminRequest(userId) {
+    setError("");
+    try {
+      await api.approveOrganizationAdminRequest(userId);
+      await onChange();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function rejectOrgAdminRequest(userId) {
+    const request = pendingOrgAdminUsers.find((item) => item.id === userId);
+    if (!window.confirm(`Reject and remove the signup request from ${request?.email || "this user"}?`)) return;
+    setError("");
+    try {
+      await api.rejectOrganizationAdminRequest(userId);
+      await onChange();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function reviewMemberRequest(request, action) {
+    if (action === "reject" && !window.confirm(`Reject the signup request from ${request.email}?`)) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (action === "approve") await api.approveMemberRegistrationRequest(request.id);
+      else await api.rejectMemberRegistrationRequest(request.id);
+      await onChange();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1252,6 +1403,57 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
       <div className="section-header">
         <SectionTitle icon="driver">Users</SectionTitle>
       </div>
+      {currentUser.role === "organization_admin" && (
+        <section className="admin-signup-requests">
+          <h3>Organization signup requests</h3>
+          {pendingMemberUsers.length === 0 ? (
+            <div className="empty-state">No signup requests are waiting.</div>
+          ) : (
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Requested</th><th>Actions</th></tr></thead>
+              <tbody>{pendingMemberUsers.map((request) => (
+                <tr key={request.id}>
+                  <td>{request.name}</td><td>{request.email}</td><td>{request.role}</td>
+                  <td>{formatDateTime(request.created_at)}</td>
+                  <td>
+                    <button disabled={busy} onClick={() => reviewMemberRequest(request, "approve")}>Approve</button>{" "}
+                    <button className="secondary" disabled={busy} onClick={() => reviewMemberRequest(request, "reject")}>Reject</button>
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          )}
+        </section>
+      )}
+      {superAdmin && (
+        <section className="admin-signup-requests">
+          <h3>Existing organization admin requests</h3>
+          <p className="hint-text">Approved organization contacts can now create their accounts directly; any older pending requests for this organization remain listed here.</p>
+          {pendingOrgAdminUsers.length === 0 ? (
+            <div className="empty-state">No organization admin signup requests are waiting.</div>
+          ) : (
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Email</th><th>Organization</th><th>Requested</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {pendingOrgAdminUsers.map((request) => (
+                  <tr key={request.id}>
+                    <td>{request.name}</td>
+                    <td>{request.email}</td>
+                    <td>{organizations.find((item) => item.id === request.organization_id)?.name || "Unavailable"}</td>
+                    <td>{formatDateTime(request.created_at)}</td>
+                    <td>
+                      <button onClick={() => approveOrgAdminRequest(request.id)}>Approve</button>{" "}
+                      <button className="secondary" onClick={() => rejectOrgAdminRequest(request.id)}>Reject</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
       <form className="inline-form" onSubmit={createUser}>
         <input placeholder="Full name" value={name} onChange={(event) => setName(event.target.value)} required />
         <input type="email" placeholder="Email" value={email} onChange={(event) => setEmail(event.target.value)} required />
@@ -1260,7 +1462,7 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
           setRole(event.target.value);
           if (["super_admin", "admin"].includes(event.target.value)) setOrganizationId("");
         }}>
-          {roleOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {roleOptions.filter(([value]) => value !== "organization_admin" && !(organizationFilter && value === "super_admin")).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         {platformAdmin && !["super_admin", "admin"].includes(role) && (
           <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} required>
@@ -1273,7 +1475,7 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
         <button type="submit" disabled={busy}>{busy ? "Creating..." : "Create user"}</button>
       </form>
 
-      {users.length === 0 ? (
+      {managedUsers.length === 0 ? (
         <div className="empty-state">No users found.</div>
       ) : (
         <table>
@@ -1289,7 +1491,7 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
             </tr>
           </thead>
           <tbody>
-            {users.map((userItem) => {
+            {managedUsers.map((userItem) => {
               const edit = editFor(userItem);
               const isSelf = userItem.id === currentUser.id;
               const passengerGuardianLinks = guardianLinks[userItem.id] || [];
@@ -1308,7 +1510,10 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
                       disabled={isSelf}
                       onChange={(event) => updateEdit(userItem.id, "role", event.target.value)}
                     >
-                      {roleOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      {roleOptions
+                        .filter(([value]) => (value !== "organization_admin" || value === userItem.role)
+                          && !(organizationFilter && value === "super_admin"))
+                        .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                   </td>
                   <td>
@@ -1316,8 +1521,9 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
                     <select
                       value={edit.organization_id}
                       onChange={(event) => updateEdit(userItem.id, "organization_id", event.target.value)}
+                      disabled={Boolean(organizationFilter)}
                     >
-                      <option value="">No organization</option>
+                      {!organizationFilter && <option value="">No organization</option>}
                       {organizations.map((organization) => (
                         <option key={organization.id} value={organization.id}>{organization.name}</option>
                       ))}
@@ -1417,7 +1623,7 @@ function UsersTab({ users, organizations, currentUser, onChange, setError }) {
   );
 }
 
-function OrganizationsTab({ organizations, onChange, setError }) {
+function OrganizationsTab({ organizations, applications, onChange, setError }) {
   const organizationTypes = [
     { value: "school", label: "School" },
     { value: "university", label: "University" },
@@ -1495,7 +1701,55 @@ function OrganizationsTab({ organizations, onChange, setError }) {
     }
   }
 
+  async function reviewApplication(application, action) {
+    setError("");
+    try {
+      if (action === "approve") {
+        await api.approveOrganizationApplication(application.id);
+      } else {
+        const reason = window.prompt(`Reason for rejecting ${application.organization_name}:`);
+        if (reason === null) return;
+        if (reason.trim().length < 3) {
+          setError("Enter a rejection reason of at least 3 characters.");
+          return;
+        }
+        await api.rejectOrganizationApplication(application.id, reason.trim());
+      }
+      await onChange();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
+    <>
+    <div className="card">
+      <div className="section-header">
+        <SectionTitle icon="driver">Organization applications</SectionTitle>
+      </div>
+      {applications.length === 0 ? (
+        <div className="empty-state">No pending organization applications.</div>
+      ) : (
+        <table>
+          <thead><tr><th>Organization</th><th>Type</th><th>Contact</th><th>Location</th><th>Submitted</th><th>Review</th></tr></thead>
+          <tbody>{applications.map((application) => (
+            <tr key={application.id}>
+              <td>{application.organization_name}</td>
+              <td>{organizationTypes.find((item) => item.value === application.organization_type)?.label || application.organization_type}</td>
+              <td>{application.contact_person_name}<br />{application.contact_email}<br />{application.contact_phone}</td>
+              <td>{application.city}<br />{application.address}</td>
+              <td>{formatDateTime(application.submitted_at)}</td>
+              <td>
+                {application.status === "pending" ? <>
+                  <button className="secondary" onClick={() => reviewApplication(application, "approve")}>Approve</button>{" "}
+                  <button className="secondary" onClick={() => reviewApplication(application, "reject")}>Reject</button>
+                </> : application.status === "approved" ? <span>Approved · contact can create an admin account with this email</span> : application.status}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
     <div className="card">
       <div className="section-header">
         <SectionTitle icon="driver">Organizations</SectionTitle>
@@ -1577,14 +1831,15 @@ function OrganizationsTab({ organizations, onChange, setError }) {
         </table>
       )}
     </div>
+    </>
   );
 }
 
-function RoutesTab({ routes, vehicles, trips, organizations, onChange, setError }) {
+function RoutesTab({ routes, vehicles, trips, organizations, selectedOrganizationId, onChange, setError }) {
   const weekDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const [name, setName] = useState("");
   const [vehicleId, setVehicleId] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useState(selectedOrganizationId ? String(selectedOrganizationId) : "");
   const [pickup, setPickup] = useState("");
   const [drop, setDrop] = useState("");
   const [daysOfWeek, setDaysOfWeek] = useState([]);
@@ -1640,7 +1895,7 @@ function RoutesTab({ routes, vehicles, trips, organizations, onChange, setError 
     setPickup("");
     setDrop("");
     setVehicleId("");
-    setOrganizationId("");
+    setOrganizationId(selectedOrganizationId ? String(selectedOrganizationId) : "");
     setDaysOfWeek([]);
     setValidFrom("");
     setValidTo("");
@@ -1728,11 +1983,15 @@ function RoutesTab({ routes, vehicles, trips, organizations, onChange, setError 
             </option>
           ))}
         </select>
-        <select value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}>
-          <option value="">No organization</option>
-          {organizations.map((organization) => (
+        <select value={organizationId} onChange={(e) => setOrganizationId(e.target.value)} disabled={Boolean(selectedOrganizationId)}>
+          {selectedOrganizationId ? organizations.map((organization) => (
             <option key={organization.id} value={organization.id}>{organization.name}</option>
-          ))}
+          )) : <>
+            <option value="">No organization</option>
+            {organizations.map((organization) => (
+              <option key={organization.id} value={organization.id}>{organization.name}</option>
+            ))}
+          </>}
         </select>
         <button type="submit">{editingRouteId ? "Save route" : "Add route"}</button>
         {editingRouteId && <button type="button" className="secondary" onClick={clearRouteForm}>Cancel edit</button>}
@@ -2224,7 +2483,7 @@ function formatDwell(seconds) {
   return minutes > 0 ? `${minutes}m ${remainingSeconds}s` : `${remainingSeconds}s`;
 }
 
-function AuditTab({ users, setError }) {
+function AuditTab({ users, organizationFilter, superAdmin, setError }) {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -2237,16 +2496,20 @@ function AuditTab({ users, setError }) {
     return () => { cancelled = true; };
   }, [setError]);
 
+  const visibleEntries = superAdmin
+    ? entries.filter((entry) => entry.organization_id === Number(organizationFilter))
+    : entries;
+
   return (
     <div className="card">
       <div className="section-header"><SectionTitle icon="clock">Activity log</SectionTitle></div>
-      {loading ? <p className="hint-text">Loading activity...</p> : entries.length === 0 ? (
+      {loading ? <p className="hint-text">Loading activity...</p> : visibleEntries.length === 0 ? (
         <div className="empty-state">No administrative activity has been recorded yet.</div>
       ) : (
         <table>
           <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Record</th><th>Details</th></tr></thead>
           <tbody>
-            {entries.map((entry) => (
+            {visibleEntries.map((entry) => (
               <tr key={entry.id}>
                 <td>{formatDateTime(entry.created_at)}</td>
                 <td>{users.find((item) => item.id === entry.actor_id)?.name || `User ${entry.actor_id ?? "removed"}`}</td>

@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # Never let importing the ASGI app initialize the repository's default DB.
 os.environ.setdefault("GOVAN_AUTO_CREATE_SCHEMA", "0")
+TEST_ADMIN_BOOTSTRAP_TOKEN = "test-only-admin-bootstrap-token-32-chars-minimum"
+os.environ["GOVAN_ADMIN_BOOTSTRAP_TOKEN"] = TEST_ADMIN_BOOTSTRAP_TOKEN
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -49,6 +51,20 @@ def client():
 
 def register_and_login(client, email, password="Passw0rd!", role="passenger", name="Test User"):
     if role == "admin":
+        # Legacy endpoint tests need an authorized platform principal. Seed a
+        # Super Admin explicitly; legacy-admin denial is covered separately.
+        db = TestingSessionLocal()
+        try:
+            db.add(models.User(
+                name=name,
+                email=email,
+                hashed_password=hash_password(password),
+                role=models.UserRole.super_admin,
+            ))
+            db.commit()
+        finally:
+            db.close()
+    elif role == "legacy_admin":
         db = TestingSessionLocal()
         try:
             db.add(models.User(
@@ -60,12 +76,27 @@ def register_and_login(client, email, password="Passw0rd!", role="passenger", na
             db.commit()
         finally:
             db.close()
-    else:
+    elif role == "super_admin":
         response = client.post(
-            "/auth/register",
-            json={"name": name, "email": email, "password": password, "role": role},
+            "/auth/bootstrap-admin",
+            headers={"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN},
+            json={"name": name, "email": email, "password": password},
         )
         assert response.status_code == 201
+    else:
+        # Endpoint tests seed legitimate principals directly. Public onboarding
+        # is exercised through its approval workflow in test_auth.py.
+        db = TestingSessionLocal()
+        try:
+            db.add(models.User(
+                name=name,
+                email=email,
+                hashed_password=hash_password(password),
+                role=models.UserRole(role),
+            ))
+            db.commit()
+        finally:
+            db.close()
 
     resp = client.post("/auth/login", data={"username": email, "password": password})
     assert resp.status_code == 200
