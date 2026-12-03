@@ -6,13 +6,24 @@ class ApiConfig {
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
 
   static String get baseUrl {
-    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
-    if (!kDebugMode) {
+    final configured = _configuredBaseUrl.trim();
+    if (configured.isEmpty) {
       throw StateError(
-        'Set API_BASE_URL with --dart-define for profile and release builds.',
+        'Set API_BASE_URL with --dart-define, for example '
+        '--dart-define=API_BASE_URL=http://<laptop-lan-ip>:8000 for local testing.',
       );
     }
-    return 'http://192.168.1.21:8000';
+    final uri = Uri.tryParse(configured);
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty ||
+        !{'http', 'https'}.contains(uri.scheme)) {
+      throw StateError('API_BASE_URL must be an absolute HTTP or HTTPS URL.');
+    }
+    if (kReleaseMode && uri.scheme != 'https') {
+      throw StateError('Release builds require API_BASE_URL to use HTTPS.');
+    }
+    return configured.replaceFirst(RegExp(r'/+$'), '');
   }
 }
 

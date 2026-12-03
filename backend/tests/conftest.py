@@ -7,6 +7,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 # Never let importing the ASGI app initialize the repository's default DB.
 os.environ.setdefault("GOVAN_AUTO_CREATE_SCHEMA", "0")
+TEST_ADMIN_BOOTSTRAP_TOKEN = "test-only-admin-bootstrap-token-32-chars-minimum"
+os.environ["GOVAN_ADMIN_BOOTSTRAP_TOKEN"] = TEST_ADMIN_BOOTSTRAP_TOKEN
 
 import pytest
 from sqlalchemy.orm import sessionmaker
@@ -60,6 +62,13 @@ def register_and_login(client, email, password="Passw0rd!", role="passenger", na
             db.commit()
         finally:
             db.close()
+    elif role == "super_admin":
+        response = client.post(
+            "/auth/bootstrap-admin",
+            headers={"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN},
+            json={"name": name, "email": email, "password": password},
+        )
+        assert response.status_code == 201
     else:
         response = client.post(
             "/auth/register",

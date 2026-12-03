@@ -1,4 +1,10 @@
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
+const configuredBaseUrl = import.meta.env.VITE_API_URL?.trim();
+const BASE_URL = configuredBaseUrl || (import.meta.env.DEV
+  ? `${window.location.protocol}//${window.location.hostname}:8000`
+  : window.location.origin);
+if (import.meta.env.PROD && new URL(BASE_URL, window.location.href).protocol !== "https:") {
+  throw new Error("Configure the production API URL to use HTTPS.");
+}
 
 function authHeaders() {
   const token = localStorage.getItem("govan_token");
@@ -25,14 +31,33 @@ async function handle(res) {
     let detail = res.statusText;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      detail = formatDetail(body.detail, detail);
     } catch (e) {
       // response had no JSON body; keep statusText
     }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new Error(formatDetail(detail, res.statusText));
   }
   if (res.status === 204) return null;
   return res.json();
+}
+
+function formatDetail(detail, fallback) {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return fallback;
+
+  const messages = detail.map((issue) => {
+    const field = Array.isArray(issue?.loc) ? issue.loc.at(-1) : null;
+    const message = String(issue?.msg || "Invalid value.");
+    if (field === "email" && /not a valid email address/i.test(message)) {
+      return "Please enter a valid email address.";
+    }
+    if (field === "password" && issue?.type === "string_too_short") {
+      return "Password must be at least 8 characters.";
+    }
+    const label = field ? `${String(field).replaceAll("_", " ")}: ` : "";
+    return `${label}${message}`;
+  });
+  return messages.filter(Boolean).join(" ") || fallback;
 }
 
 export const api = {

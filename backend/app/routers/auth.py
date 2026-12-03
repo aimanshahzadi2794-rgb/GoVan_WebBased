@@ -1,8 +1,9 @@
 import logging
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -15,10 +16,37 @@ from ..deps import get_current_user
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 PASSWORD_RESET_EXPIRE_MINUTES = 30
+ADMIN_BOOTSTRAP_TOKEN_ENV = "GOVAN_ADMIN_BOOTSTRAP_TOKEN"
+ADMIN_BOOTSTRAP_MIN_TOKEN_LENGTH = 32
 
 
 def _password_reset_hash(token: str) -> str:
     return hash_action_token(token)
+
+
+def _admin_bootstrap_token() -> str | None:
+    token = os.getenv(ADMIN_BOOTSTRAP_TOKEN_ENV, "").strip()
+    if len(token) < ADMIN_BOOTSTRAP_MIN_TOKEN_LENGTH:
+        return None
+    return token
+
+
+def _lock_admin_bootstrap(db: Session) -> None:
+    dialect = db.get_bind().dialect.name
+    if dialect == "sqlite":
+        # Serialize the empty-database check and insert across connections.
+        db.execute(text("BEGIN IMMEDIATE"))
+    elif dialect == "postgresql":
+        # The transaction lock is shared by every backend worker/process.
+        db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :resource)"), {
+            "namespace": 0x4756,
+            "resource": 0x41444D,
+        })
+    else:
+        raise HTTPException(
+            status_code=503,
+            detail="Administrator bootstrap is not supported by this database backend",
+        )
 
 
 @router.get("/bootstrap-status")
@@ -26,14 +54,62 @@ def bootstrap_status(db: Session = Depends(get_db)):
     needs_first_admin = not db.query(models.User.id).filter(
         models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
     ).first()
-    return {"needs_first_admin": needs_first_admin}
+    return {
+        "needs_first_admin": needs_first_admin,
+        "admin_bootstrap_enabled": bool(_admin_bootstrap_token()),
+    }
+
+
+@router.post("/bootstrap-admin", response_model=schemas.UserOut, status_code=201)
+def bootstrap_admin(
+    payload: schemas.AdminBootstrapCreate,
+    db: Session = Depends(get_db),
+    bootstrap_token: str | None = Header(default=None, alias="X-GoVan-Bootstrap-Token"),
+):
+    configured_token = _admin_bootstrap_token()
+    if configured_token is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Initial administrator setup is disabled; configure GOVAN_ADMIN_BOOTSTRAP_TOKEN",
+        )
+    if bootstrap_token is None or not secrets.compare_digest(
+        configured_token.encode("utf-8"), bootstrap_token.strip().encode("utf-8")
+    ):
+        raise HTTPException(status_code=403, detail="Invalid administrator bootstrap token")
+
+    _lock_admin_bootstrap(db)
+    existing_admin = db.query(models.User.id).filter(
+        models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
+    ).first()
+    if existing_admin:
+        raise HTTPException(status_code=403, detail="The first administrator has already been created")
+
+    existing_email = db.query(models.User.id).filter(
+        models.User.email == payload.email
+    ).first()
+    if existing_email:
+        raise HTTPException(status_code=400, detail="Email already registered")
+
+    user = models.User(
+        name=payload.name,
+        email=str(payload.email),
+        hashed_password=hash_password(payload.password),
+        role=models.UserRole.super_admin,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 @router.post("/register", response_model=schemas.UserOut, status_code=201)
 def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
     requested_platform_admin = payload.role in {"admin", "super_admin"}
-    if requested_platform_admin and db.get_bind().dialect.name == "sqlite":
-        db.execute(text("BEGIN IMMEDIATE"))
+    if requested_platform_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Platform administrators must be created through the authorized bootstrap flow",
+        )
 
     if payload.organization_id is not None:
         raise HTTPException(
@@ -44,10 +120,6 @@ def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
     existing = db.query(models.User).filter(models.User.email == payload.email).first()
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
-    if requested_platform_admin and db.query(models.User.id).filter(
-        models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
-    ).first():
-        raise HTTPException(status_code=403, detail="The first administrator has already been created")
     user = models.User(
         name=payload.name,
         email=payload.email,

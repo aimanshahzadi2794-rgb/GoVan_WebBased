@@ -1,4 +1,11 @@
-import pytest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+from fastapi.testclient import TestClient
+
+from app import models
+from app.main import app
+from .conftest import TEST_ADMIN_BOOTSTRAP_TOKEN, TestingSessionLocal
 
 
 def test_register_passenger_and_login(client):
@@ -22,23 +29,81 @@ def test_register_driver(client):
     assert r.json()["role"] == "driver"
 
 
-def test_only_first_admin_can_register(client):
-    first_admin = client.post("/auth/register", json={
-        "name": "Admin One", "email": "admin@govanmail.dev", "password": "Passw0rd!", "role": "admin"
-    })
+def test_public_registration_cannot_claim_platform_admin(client):
+    for role in ("admin", "super_admin"):
+        response = client.post("/auth/register", json={
+            "name": "Untrusted First User",
+            "email": f"untrusted-{role}@example.com",
+            "password": "Passw0rd!",
+            "role": role,
+        })
+        assert response.status_code == 403
+
+    db = TestingSessionLocal()
+    try:
+        assert db.query(models.User).filter(
+            models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
+        ).count() == 0
+    finally:
+        db.close()
+
+
+def test_bootstrap_requires_server_secret_and_correct_token(client, monkeypatch):
+    payload = {
+        "name": "Initial Admin",
+        "email": "initial-admin@example.com",
+        "password": "Passw0rd!",
+    }
+    monkeypatch.delenv("GOVAN_ADMIN_BOOTSTRAP_TOKEN", raising=False)
+    status = client.get("/auth/bootstrap-status")
+    assert status.json() == {
+        "needs_first_admin": True,
+        "admin_bootstrap_enabled": False,
+    }
+    disabled = client.post(
+        "/auth/bootstrap-admin",
+        headers={"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN},
+        json=payload,
+    )
+    assert disabled.status_code == 503
+
+    monkeypatch.setenv("GOVAN_ADMIN_BOOTSTRAP_TOKEN", TEST_ADMIN_BOOTSTRAP_TOKEN)
+    wrong = client.post(
+        "/auth/bootstrap-admin",
+        headers={"X-GoVan-Bootstrap-Token": "wrong-token-with-enough-length-000"},
+        json=payload,
+    )
+    missing = client.post("/auth/bootstrap-admin", json=payload)
+    assert wrong.status_code == missing.status_code == 403
+    db = TestingSessionLocal()
+    try:
+        assert db.query(models.User).count() == 0
+    finally:
+        db.close()
+
+
+def test_only_one_admin_can_be_bootstrapped_and_can_login(client, monkeypatch):
+    monkeypatch.setenv("GOVAN_ADMIN_BOOTSTRAP_TOKEN", TEST_ADMIN_BOOTSTRAP_TOKEN)
+    headers = {"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN}
+    payload = {
+        "name": "Admin One",
+        "email": "admin@govanmail.dev",
+        "password": "Passw0rd!",
+    }
+    first_admin = client.post("/auth/bootstrap-admin", headers=headers, json=payload)
     assert first_admin.status_code == 201
-    assert first_admin.json()["role"] == "admin"
+    assert first_admin.json()["role"] == "super_admin"
 
-    second_admin = client.post("/auth/register", json={
-        "name": "Admin Two", "email": "admin2@govanmail.dev", "password": "Passw0rd!", "role": "admin"
-    })
+    second_admin = client.post(
+        "/auth/bootstrap-admin",
+        headers=headers,
+        json={**payload, "email": "admin2@govanmail.dev"},
+    )
     assert second_admin.status_code == 403
-
-    second_super_admin = client.post("/auth/register", json={
-        "name": "Admin Three", "email": "admin3@govanmail.dev",
-        "password": "Passw0rd!", "role": "super_admin",
-    })
-    assert second_super_admin.status_code == 403
+    assert client.get("/auth/bootstrap-status").json() == {
+        "needs_first_admin": False,
+        "admin_bootstrap_enabled": True,
+    }
 
     login = client.post("/auth/login", data={
         "username": "admin@govanmail.dev", "password": "Passw0rd!"
@@ -46,22 +111,32 @@ def test_only_first_admin_can_register(client):
     assert login.status_code == 200
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Security gap: unauthenticated bootstrap registration accepts the caller's "
-        "requested super_admin role; replace this with an out-of-band bootstrap flow."
-    ),
-)
-def test_public_bootstrap_cannot_let_caller_claim_super_admin(client):
-    response = client.post("/auth/register", json={
-        "name": "Untrusted First User",
-        "email": "untrusted-first-user@example.com",
-        "password": "Passw0rd!",
-        "role": "super_admin",
-    })
+def test_concurrent_bootstrap_requests_create_exactly_one_super_admin(monkeypatch):
+    monkeypatch.setenv("GOVAN_ADMIN_BOOTSTRAP_TOKEN", TEST_ADMIN_BOOTSTRAP_TOKEN)
+    barrier = Barrier(2)
 
-    assert response.status_code == 403
+    def attempt(index):
+        with TestClient(app) as concurrent_client:
+            barrier.wait(timeout=10)
+            return concurrent_client.post(
+                "/auth/bootstrap-admin",
+                headers={"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN},
+                json={
+                    "name": f"Concurrent Admin {index}",
+                    "email": f"concurrent-admin-{index}@example.com",
+                    "password": "Passw0rd!",
+                },
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = sorted(pool.map(attempt, (1, 2)))
+
+    assert statuses == [201, 403]
+    db = TestingSessionLocal()
+    try:
+        assert db.query(models.User).filter_by(role=models.UserRole.super_admin).count() == 1
+    finally:
+        db.close()
 
 
 def test_login_wrong_password_rejected(client):

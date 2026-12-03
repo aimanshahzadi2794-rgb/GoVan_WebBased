@@ -135,11 +135,32 @@ npm run dev
 ```
 
 Open http://localhost:5173. The first administrator can be registered
-through the login page; subsequent admin accounts must be created from
-the Users tab or by running the seed script.
+through the login page only while the server has no platform administrator
+and a deployment bootstrap secret is configured. Subsequent administrator
+accounts must be created from the Users tab or by running the seed script.
 
-If your backend isn't on `localhost:8000`, set `VITE_API_URL` in a
-`.env` file inside `admin-web/`.
+In Vite development the API host follows the page host on port 8000. If the
+backend runs elsewhere, set `VITE_API_URL` in `admin-web/.env`.
+
+#### Secure first administrator setup
+
+Public registration cannot assign `admin` or `super_admin`. For a new
+deployment, the operator must set `GOVAN_ADMIN_BOOTSTRAP_TOKEN` in the backend
+environment to a random secret of at least 32 characters, then enter that
+secret in the initial-admin form. Generate a one-time local development value
+in PowerShell with:
+
+```powershell
+$bootstrapToken = python -c "import secrets; print(secrets.token_urlsafe(32))"
+$env:GOVAN_ADMIN_BOOTSTRAP_TOKEN = $bootstrapToken
+$bootstrapToken
+```
+
+Keep the value out of source control and shell history. Once the first
+super-administrator is created, remove the variable from the backend
+environment; the database check still prevents reuse if it remains set.
+Production bootstrap must use HTTPS and a secret manager or equivalent
+out-of-band configuration.
 
 ### Driver and passenger app
 
@@ -149,9 +170,9 @@ npm install
 npm run dev
 ```
 
-The Vite development server prints its local URL when it starts. Set
-`VITE_API_URL` in `govan-app/.env` if the backend is not at
-`http://localhost:8000`.
+The Vite development server prints its local URL when it starts. In development
+the API host follows the page host on port 8000. Set `VITE_API_URL` in
+`govan-app/.env` if the backend runs elsewhere.
 
 The app is installable as a PWA (TravelEase name, standalone display, a
 `manifest.json`, and 192px/512px icons). Build it with `npm run build`, then
@@ -160,6 +181,61 @@ the app shell and serves it for navigation while offline; a visible
 "You are offline" banner explains that live API data will resume when
 connectivity returns. For production Add to Home Screen and geolocation, serve
 the app over HTTPS (localhost is permitted for development).
+
+### Testing on a phone over Wi-Fi
+
+For local Android testing, keep the phone and laptop on the same trusted Wi-Fi.
+In each PowerShell terminal, discover the laptop's current Wi-Fi address instead
+of saving it in source files:
+
+```powershell
+$lanIp = (Get-NetIPAddress -AddressFamily IPv4 |
+  Where-Object { $_.InterfaceAlias -match 'Wi-Fi' -and $_.IPAddress -notlike '169.254.*' } |
+  Select-Object -First 1 -ExpandProperty IPAddress)
+```
+
+Start the backend from `backend/`. Set CORS origins for the LAN-served web apps;
+native Flutter requests do not use browser CORS.
+
+```powershell
+$env:GOVAN_CORS_ORIGINS = "http://${lanIp}:5173,http://${lanIp}:5174"
+python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+In another terminal, run either web app with a LAN listener. In Vite
+development, the API URL follows the current page host on port 8000.
+
+```powershell
+cd admin-web
+npm run dev -- --host 0.0.0.0
+```
+
+```powershell
+cd govan-app
+npm run dev -- --host 0.0.0.0
+```
+
+For the native Flutter app, pass the current LAN address at launch:
+
+```powershell
+cd GoVan-main
+flutter run "--dart-define=API_BASE_URL=http://${lanIp}:8000"
+```
+
+On the phone, open `http://<laptop-lan-ip>:5174/` for the PWA, or run the
+Flutter debug app. If connections time out, allow inbound TCP port 8000 (and
+5173/5174 when serving a web app) through Windows Defender Firewall on the
+Private profile. An administrator can add a local-subnet-only development rule
+from an elevated PowerShell window:
+
+```powershell
+New-NetFirewallRule -DisplayName "GoVan local development" -Direction Inbound `
+  -Action Allow -Protocol TCP -LocalPort 8000,5173,5174 `
+  -RemoteAddress LocalSubnet -Profile Private
+```
+
+Do not expose these development HTTP endpoints on public networks; deployed
+clients must use an HTTPS API URL.
 
 ### Backend tests
 

@@ -18,6 +18,12 @@ class UserCreate(BaseModel):
     organization_id: Optional[int] = None
 
 
+class AdminBootstrapCreate(BaseModel):
+    name: str
+    email: EmailStr
+    password: str = Field(min_length=8)
+
+
 class AdminUserCreate(BaseModel):
     name: str
     email: EmailStr

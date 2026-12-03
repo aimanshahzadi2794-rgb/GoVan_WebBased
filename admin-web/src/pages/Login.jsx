@@ -4,14 +4,17 @@ import { api } from "../api";
 export default function Login({ onLoggedIn }) {
   const [mode, setMode] = useState("login");
   const [needsFirstAdmin, setNeedsFirstAdmin] = useState(false);
+  const [bootstrapEnabled, setBootstrapEnabled] = useState(false);
   const [checkingBootstrap, setCheckingBootstrap] = useState(true);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [bootstrapToken, setBootstrapToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const passengerAppUrl = new URL(
-    import.meta.env.VITE_PASSENGER_APP_URL || "http://localhost:5174/",
+    import.meta.env.VITE_PASSENGER_APP_URL ||
+      `${window.location.protocol}//${window.location.hostname}:5174/`,
     window.location.href,
   );
   passengerAppUrl.searchParams.set("mode", "register");
@@ -22,6 +25,7 @@ export default function Login({ onLoggedIn }) {
       .then((status) => {
         if (!cancelled) {
           setNeedsFirstAdmin(status.needs_first_admin);
+          setBootstrapEnabled(status.admin_bootstrap_enabled);
           setCheckingBootstrap(false);
         }
       })
@@ -42,9 +46,11 @@ export default function Login({ onLoggedIn }) {
     setBusy(true);
     try {
       if (mode === "register") {
-        await api.post("/auth/register", { name, email, password, role: "super_admin" });
+        await api.bootstrapAdmin({ name, email, password }, bootstrapToken);
         setMode("login");
         setNeedsFirstAdmin(false);
+        setBootstrapEnabled(false);
+        setBootstrapToken("");
       }
       const user = await api.login(email, password);
       onLoggedIn(user);
@@ -89,12 +95,12 @@ export default function Login({ onLoggedIn }) {
             ? "Welcome back. Sign in to manage your fleet."
             : "Create the first super administrator account to get started."}
         </p>
-        {needsFirstAdmin && (
+        {needsFirstAdmin && bootstrapEnabled && (
           <div className="tabs auth-tabs">
             <button
               type="button"
               className={`tab ${mode === "login" ? "active" : ""}`}
-              onClick={() => { setError(""); setMode("login"); }}
+              onClick={() => { setError(""); setMode("login"); setBootstrapToken(""); }}
             >
               Log in
             </button>
@@ -108,10 +114,22 @@ export default function Login({ onLoggedIn }) {
           </div>
         )}
         <form onSubmit={submit}>
-          {mode === "register" && needsFirstAdmin && (
+          {mode === "register" && needsFirstAdmin && bootstrapEnabled && (
             <div className="field">
               <label>Full name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+          )}
+          {mode === "register" && needsFirstAdmin && bootstrapEnabled && (
+            <div className="field">
+              <label>Deployment bootstrap code</label>
+              <input
+                type="password"
+                autoComplete="off"
+                value={bootstrapToken}
+                onChange={(e) => setBootstrapToken(e.target.value)}
+                required
+              />
             </div>
           )}
           <div className="field">
@@ -135,8 +153,10 @@ export default function Login({ onLoggedIn }) {
         </form>
         {checkingBootstrap ? (
           <p className="hint-text" role="status">Checking administrator setup...</p>
+        ) : needsFirstAdmin && bootstrapEnabled ? (
+          <p className="hint-text">Use the one-time bootstrap code supplied by the server operator to create the initial super administrator.</p>
         ) : needsFirstAdmin ? (
-          <p className="hint-text">First time here? Create the initial super administrator account to set up your portal.</p>
+          <p className="hint-text">Initial administrator setup is disabled. The operator must configure GOVAN_ADMIN_BOOTSTRAP_TOKEN.</p>
         ) : (
           <p className="hint-text">Admin accounts are created by an existing administrator.</p>
         )}
