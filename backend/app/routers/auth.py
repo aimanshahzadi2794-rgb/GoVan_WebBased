@@ -213,10 +213,10 @@ def create_organization_admin_account(
 @router.post("/register", response_model=schemas.UserOut, status_code=201)
 def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
     requested_platform_admin = payload.role == "super_admin"
-    if payload.role in {"passenger", "driver", "guardian"}:
+    if not requested_platform_admin:
         raise HTTPException(
             status_code=403,
-            detail="Choose an organization and submit a signup request for its admin approval",
+            detail="Use the organization signup or approval flow for this account role",
         )
     if requested_platform_admin and db.get_bind().dialect.name == "sqlite":
         db.execute(text("BEGIN IMMEDIATE"))

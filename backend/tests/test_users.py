@@ -1,4 +1,4 @@
-def test_first_admin_bootstrap_and_registration_lockout(client):
+def test_first_super_admin_bootstrap_and_registration_lockout(client):
     status = client.get("/auth/bootstrap-status")
     assert status.status_code == 200
     assert status.json() == {"needs_first_admin": True}
@@ -7,22 +7,30 @@ def test_first_admin_bootstrap_and_registration_lockout(client):
         "name": "First Admin",
         "email": "first-admin@example.com",
         "password": "Passw0rd!",
-        "role": "admin",
+        "role": "super_admin",
     })
     assert first_admin.status_code == 201
-    assert first_admin.json()["role"] == "admin"
+    assert first_admin.json()["role"] == "super_admin"
 
     status = client.get("/auth/bootstrap-status")
     assert status.json() == {"needs_first_admin": False}
 
     second_admin = client.post("/auth/register", json={
-        "name": "Second Admin",
-        "email": "second-admin@example.com",
+        "name": "Second Super Admin",
+        "email": "second-super-admin@example.com",
         "password": "Passw0rd!",
-        "role": "admin",
+        "role": "super_admin",
     })
     assert second_admin.status_code == 403
     assert second_admin.json()["detail"] == "The first administrator has already been created"
+
+    org_admin = client.post("/auth/register", json={
+        "name": "Unapproved Organization Admin",
+        "email": "unapproved-admin@example.com",
+        "password": "Passw0rd!",
+        "role": "organization_admin",
+    })
+    assert org_admin.status_code == 403
 
 
 def test_admin_can_manage_users_but_not_demote_or_deactivate_self(client):

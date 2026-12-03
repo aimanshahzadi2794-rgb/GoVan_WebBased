@@ -6,8 +6,7 @@ import time
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import func, or_
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,13 +14,10 @@ from .. import models, schemas
 from ..auth import generate_action_token, hash_action_token, hash_password
 from ..database import get_db
 from ..deps import log_activity, require_super_admin
-from ..email_service import email_delivery_configured, send_action_link
+from ..email_service import send_action_link
 
 router = APIRouter(prefix="/organization-applications", tags=["organization applications"])
-status_bearer = HTTPBearer(auto_error=False)
-EMAIL_VERIFICATION_TTL = timedelta(hours=24)
 FLEET_MANAGER_ACTIVATION_TTL = timedelta(hours=24)
-APPLICANT_STATUS_TTL = timedelta(days=30)
 
 
 class _PublicRateLimiter:
@@ -92,41 +88,6 @@ def _new_application_token(
     return token
 
 
-def _delivery_response_message(configured: bool) -> str:
-    if not configured:
-        return (
-            "Request processed. Email delivery is not configured, so email verification "
-            "cannot be completed end-to-end until a real provider is configured."
-        )
-    return (
-        "Request processed. Email delivery is configured; if the application can be processed, "
-        "watch the submitted email for verification instructions. This response does not confirm delivery."
-    )
-
-
-def _deliver_verification(application: models.OrganizationApplication, token: str):
-    return send_action_link(
-        kind="organization_verification",
-        recipient=application.contact_email,
-        reference=application.reference,
-        token=token,
-        contact_name=application.contact_person_name,
-    )
-
-
-def _public_status(application: models.OrganizationApplication):
-    return schemas.PublicOrganizationApplicationStatus(
-        reference=application.reference,
-        status=application.status,
-        submitted_at=application.submitted_at,
-        last_status_update=application.reviewed_at or application.submitted_at,
-    )
-
-
-def _generic_token_error():
-    return HTTPException(status_code=401, detail="Unable to access this application")
-
-
 @router.post(
     "/",
     response_model=schemas.OrganizationApplicationSubmissionOut,
@@ -185,118 +146,6 @@ def submit_organization_application(
         message="Application received. The Super Admin can now review it.",
         email_delivery_configured=False,
     )
-
-
-@router.post(
-    "/verification/resend",
-    response_model=schemas.OrganizationApplicationSubmissionOut,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def resend_application_verification(
-    payload: schemas.ApplicantVerificationResendRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    public_rate_limiter.enforce(request, "verification_resend", limit=3, window_seconds=3600)
-    application = db.query(models.OrganizationApplication).outerjoin(
-        models.OrganizationApplication.workflow_state
-    ).filter(
-        models.OrganizationApplication.reference == payload.reference,
-        func.lower(models.OrganizationApplication.contact_email) == str(payload.email).lower(),
-        models.OrganizationApplication.status == "pending",
-        or_(
-            models.OrganizationApplicationWorkflow.application_id.is_(None),
-            models.OrganizationApplicationWorkflow.email_verified_at.is_(None),
-        ),
-    ).first()
-    if application is not None:
-        token = _new_application_token(
-            db,
-            application,
-            "email_verification",
-            datetime.now(timezone.utc) + EMAIL_VERIFICATION_TTL,
-        )
-        try:
-            db.commit()
-            db.refresh(application)
-            _deliver_verification(application, token)
-        except IntegrityError:
-            db.rollback()
-    configured = email_delivery_configured("organization_verification")
-    return schemas.OrganizationApplicationSubmissionOut(
-        message=_delivery_response_message(configured),
-        email_delivery_configured=configured,
-    )
-
-
-@router.post("/verify-email", response_model=schemas.ApplicantVerificationOut)
-def verify_application_email(
-    payload: schemas.ApplicantVerificationRequest,
-    request: Request,
-    db: Session = Depends(get_db),
-):
-    public_rate_limiter.enforce(request, "email_verification", limit=10, window_seconds=300)
-    now = datetime.now(timezone.utc)
-    verification = db.query(models.OrganizationApplicationToken).filter(
-        models.OrganizationApplicationToken.token_hash == hash_action_token(payload.token),
-        models.OrganizationApplicationToken.purpose == "email_verification",
-        models.OrganizationApplicationToken.used_at.is_(None),
-        models.OrganizationApplicationToken.revoked_at.is_(None),
-        models.OrganizationApplicationToken.expires_at > now,
-    ).with_for_update().first()
-    if verification is None:
-        raise HTTPException(status_code=400, detail="Invalid or expired verification token")
-
-    application = db.get(models.OrganizationApplication, verification.application_id)
-    if application is None or application.status != "pending":
-        raise HTTPException(status_code=400, detail="Invalid or expired verification token")
-
-    verification.used_at = now
-    application.email_verified_at = application.email_verified_at or now
-    status_token = _new_application_token(
-        db,
-        application,
-        "applicant_status",
-        now + APPLICANT_STATUS_TTL,
-    )
-    db.add(models.ActivityLog(
-        actor_id=None,
-        organization_id=None,
-        action="organization_application.email_verified",
-        entity_type="organization_application",
-        entity_id=application.id,
-        details={"reference": application.reference},
-    ))
-    db.commit()
-    return schemas.ApplicantVerificationOut(
-        status_access_token=status_token,
-        expires_at=now + APPLICANT_STATUS_TTL,
-        application=_public_status(application),
-    )
-
-
-@router.get("/{reference}/status", response_model=schemas.PublicOrganizationApplicationStatus)
-def get_public_application_status(
-    reference: str,
-    request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(status_bearer),
-    db: Session = Depends(get_db),
-):
-    public_rate_limiter.enforce(request, "application_status", limit=60, window_seconds=60)
-    if credentials is None:
-        raise _generic_token_error()
-    now = datetime.now(timezone.utc)
-    access = db.query(models.OrganizationApplicationToken).filter(
-        models.OrganizationApplicationToken.token_hash == hash_action_token(credentials.credentials),
-        models.OrganizationApplicationToken.purpose == "applicant_status",
-        models.OrganizationApplicationToken.used_at.is_(None),
-        models.OrganizationApplicationToken.revoked_at.is_(None),
-        models.OrganizationApplicationToken.expires_at > now,
-    ).first()
-    application = db.get(models.OrganizationApplication, access.application_id) if access else None
-    if application is None or application.reference != reference:
-        raise _generic_token_error()
-    return _public_status(application)
 
 
 @router.post("/{application_id}/provision-fleet-manager", response_model=schemas.FleetManagerProvisionOut)

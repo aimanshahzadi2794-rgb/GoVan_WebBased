@@ -1,4 +1,4 @@
-from .conftest import register_and_login
+from .conftest import get_test_organization, register_and_login
 
 
 def test_existing_sqlite_schema_gets_nullable_organization_columns(monkeypatch, tmp_path):
@@ -35,7 +35,7 @@ def test_existing_sqlite_schema_gets_nullable_organization_columns(monkeypatch, 
 
 
 def test_admin_can_manage_organizations_and_assign_entities(client):
-    admin = register_and_login(client, "organizations-admin@example.com", role="admin")
+    admin = register_and_login(client, "organizations-admin@example.com", role="super_admin")
     created = client.post("/organizations/", json={
         "name": "Central School",
         "type": "school",
@@ -85,35 +85,41 @@ def test_admin_can_manage_organizations_and_assign_entities(client):
 
     deleted = client.delete(f"/organizations/{organization_id}", headers=admin)
     assert deleted.status_code == 204
-    assert client.get("/users/", headers=admin).json()[0]["organization_id"] is None
-    assert client.get("/vehicles/", headers=admin).json()[0]["organization_id"] is None
-    assert client.get("/routes/", headers=admin).json()[0]["organization_id"] is None
+    users = client.get("/users/", headers=admin).json()
+    vehicles = client.get("/vehicles/", headers=admin).json()
+    routes = client.get("/routes/", headers=admin).json()
+    assert next(item for item in users if item["id"] == user.json()["id"])["organization_id"] is None
+    assert next(item for item in vehicles if item["id"] == vehicle.json()["id"])["organization_id"] is None
+    assert next(item for item in routes if item["id"] == route.json()["id"])["organization_id"] is None
 
 
 def test_organization_endpoints_require_admin(client):
     passenger = register_and_login(client, "organizations-passenger@example.com")
-    admin = register_and_login(client, "organizations-permission-admin@example.com", role="admin")
+    super_admin = register_and_login(client, "organizations-permission-super@example.com", role="super_admin")
+    org_admin = register_and_login(client, "organizations-permission-admin@example.com", role="admin")
     created = client.post("/organizations/", json={
         "name": "Permission Test Organization",
         "type": "company",
-    }, headers=admin)
+    }, headers=super_admin)
     organization_id = created.json()["id"]
+    own_organization = get_test_organization()
 
     assert client.get("/organizations/", headers=passenger).status_code == 403
+    assert [org["id"] for org in client.get("/organizations/", headers=org_admin).json()] == [own_organization.id]
     assert client.post("/organizations/", json={
         "name": "Unauthorized Org",
         "type": "company",
-    }, headers=passenger).status_code == 403
+    }, headers=org_admin).status_code == 403
     assert client.patch(f"/organizations/{organization_id}", json={
         "name": "Unauthorized Edit",
-    }, headers=passenger).status_code == 403
+    }, headers=org_admin).status_code == 403
     assert client.delete(
-        f"/organizations/{organization_id}", headers=passenger
+        f"/organizations/{organization_id}", headers=org_admin
     ).status_code == 403
 
 
 def test_organization_assignment_rejects_unknown_ids(client):
-    admin = register_and_login(client, "organizations-invalid-admin@example.com", role="admin")
+    admin = register_and_login(client, "organizations-invalid-admin@example.com", role="super_admin")
     response = client.post("/vehicles/", json={
         "plate_number": "ORG-404",
         "model": "Van",

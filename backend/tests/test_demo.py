@@ -4,7 +4,7 @@ from tests.conftest import TestingSessionLocal, register_and_login
 
 
 def test_lahore_demo_is_idempotent_and_computes_results(client):
-    headers = register_and_login(client, "demo-platform@example.com", role="admin", name="Platform Admin")
+    headers = register_and_login(client, "demo-platform@example.com", role="super_admin", name="Platform Admin")
     init = client.post("/demo/initialize", headers=headers)
     assert init.status_code == 200, init.text
     assert init.json()["students"] == 30
@@ -49,7 +49,7 @@ def test_lahore_demo_is_idempotent_and_computes_results(client):
 
 
 def test_demo_controls_are_tenant_scoped_and_reset_is_demo_only(client):
-    admin_headers = register_and_login(client, "demo-reset-admin@example.com", role="admin", name="Platform Admin")
+    admin_headers = register_and_login(client, "demo-reset-admin@example.com", role="super_admin", name="Platform Admin")
     client.post("/demo/initialize", headers=admin_headers).raise_for_status()
     outsider_headers = register_and_login(client, "outsider@example.com", name="Other Tenant User")
     assert client.get("/demo/map", headers=outsider_headers).status_code == 403
