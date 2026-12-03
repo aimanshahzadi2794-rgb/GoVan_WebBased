@@ -44,7 +44,7 @@ def test_public_submission_is_persisted_and_returns_only_safe_reference(client):
     assert response.status_code == 202
     body = response.json()
     assert set(body) == {"message", "email_delivery_configured"}
-    assert "cannot be completed end-to-end" in body["message"]
+    assert body["message"] == "Application received. The Super Admin can now review it."
     assert body["email_delivery_configured"] is False
     assert application_count() == 1
 

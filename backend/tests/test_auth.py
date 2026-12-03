@@ -1,38 +1,60 @@
 import pytest
+from .conftest import get_test_organization, register_and_login
 
 
 def test_register_passenger_and_login(client):
-    r = client.post("/auth/register", json={
-        "name": "Passenger One", "email": "passenger@govanmail.dev", "password": "Passw0rd!", "role": "passenger"
+    organization = get_test_organization()
+    admin = register_and_login(client, "passenger-reviewer@govanmail.dev", role="admin")
+    r = client.post("/auth/member-signup", json={
+        "name": "Passenger One", "email": "passenger@govanmail.dev", "password": "Passw0rd!",
+        "role": "passenger", "organization_id": organization.id,
     })
-    assert r.status_code == 201
+    assert r.status_code == 202
     assert r.json()["email"] == "passenger@govanmail.dev"
     assert r.json()["role"] == "passenger"
 
+    r = client.post("/auth/login", data={"username": "passenger@govanmail.dev", "password": "Passw0rd!"})
+    assert r.status_code == 403
+    pending = client.get("/users/member-registration-requests", headers=admin)
+    assert pending.status_code == 200
+    request_id = pending.json()[0]["id"]
+    approved = client.post(
+        f"/users/member-registration-requests/{request_id}/approve", headers=admin
+    )
+    assert approved.status_code == 200
     r = client.post("/auth/login", data={"username": "passenger@govanmail.dev", "password": "Passw0rd!"})
     assert r.status_code == 200
     assert "access_token" in r.json()
 
 
 def test_register_driver(client):
-    r = client.post("/auth/register", json={
-        "name": "Driver One", "email": "driver@govanmail.dev", "password": "Passw0rd!", "role": "driver"
+    organization = get_test_organization()
+    admin = register_and_login(client, "driver-reviewer@govanmail.dev", role="admin")
+    r = client.post("/auth/member-signup", json={
+        "name": "Driver One", "email": "driver@govanmail.dev", "password": "Passw0rd!",
+        "role": "driver", "organization_id": organization.id,
     })
-    assert r.status_code == 201
+    assert r.status_code == 202
     assert r.json()["role"] == "driver"
+    request_id = client.get("/users/member-registration-requests", headers=admin).json()[0]["id"]
+    assert client.post(
+        f"/users/member-registration-requests/{request_id}/approve", headers=admin
+    ).status_code == 200
+    login = client.post("/auth/login", data={"username": "driver@govanmail.dev", "password": "Passw0rd!"})
+    assert login.status_code == 200
 
 
 def test_only_first_admin_can_register(client):
     first_admin = client.post("/auth/register", json={
-        "name": "Admin One", "email": "admin@govanmail.dev", "password": "Passw0rd!", "role": "admin"
+        "name": "Admin One", "email": "admin@govanmail.dev", "password": "Passw0rd!", "role": "super_admin"
     })
     assert first_admin.status_code == 201
-    assert first_admin.json()["role"] == "admin"
+    assert first_admin.json()["role"] == "super_admin"
 
-    second_admin = client.post("/auth/register", json={
+    organization_admin = client.post("/auth/register", json={
         "name": "Admin Two", "email": "admin2@govanmail.dev", "password": "Passw0rd!", "role": "admin"
     })
-    assert second_admin.status_code == 403
+    assert organization_admin.status_code == 403
 
     second_super_admin = client.post("/auth/register", json={
         "name": "Admin Three", "email": "admin3@govanmail.dev",
@@ -65,16 +87,14 @@ def test_public_bootstrap_cannot_let_caller_claim_super_admin(client):
 
 
 def test_login_wrong_password_rejected(client):
-    client.post("/auth/register", json={
-        "name": "Passenger One", "email": "passenger2@govanmail.dev", "password": "Passw0rd!", "role": "passenger"
-    })
+    register_and_login(client, "passenger2@govanmail.dev", role="passenger")
     r = client.post("/auth/login", data={"username": "passenger2@govanmail.dev", "password": "wrong"})
     assert r.status_code == 401
 
 
 def test_duplicate_email_rejected(client):
-    payload = {"name": "A", "email": "dup@govanmail.dev", "password": "Passw0rd!", "role": "passenger"}
-    client.post("/auth/register", json=payload)
+    payload = {"name": "A", "email": "dup@govanmail.dev", "password": "Passw0rd!", "role": "super_admin"}
+    assert client.post("/auth/register", json=payload).status_code == 201
     r = client.post("/auth/register", json=payload)
     assert r.status_code == 400
 

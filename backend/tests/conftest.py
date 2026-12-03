@@ -47,25 +47,48 @@ def client():
     return TestClient(app)
 
 
-def register_and_login(client, email, password="Passw0rd!", role="passenger", name="Test User"):
-    if role == "admin":
-        db = TestingSessionLocal()
-        try:
-            db.add(models.User(
-                name=name,
-                email=email,
-                hashed_password=hash_password(password),
-                role=models.UserRole.admin,
-            ))
-            db.commit()
-        finally:
+def get_test_organization(db=None):
+    """Return the shared organization for already-approved domain-test users."""
+    owns_session = db is None
+    db = db or TestingSessionLocal()
+    try:
+        organization = db.query(models.Organization).filter_by(name="Test Organization").first()
+        if organization is None:
+            organization = models.Organization(
+                name="Test Organization",
+                type=models.OrganizationType.school,
+                contact_email="test-organization@example.com",
+            )
+            db.add(organization)
+            db.flush()
+        return organization
+    finally:
+        if owns_session:
             db.close()
-    else:
+
+
+def register_and_login(client, email, password="Passw0rd!", role="passenger", name="Test User"):
+    if role == "super_admin":
         response = client.post(
             "/auth/register",
             json={"name": name, "email": email, "password": password, "role": role},
         )
-        assert response.status_code == 201
+        assert response.status_code == 201, response.text
+    else:
+        db = TestingSessionLocal()
+        try:
+            organization = get_test_organization(db)
+            user_role = models.UserRole.organization_admin if role == "admin" else models.UserRole(role)
+            db.add(models.User(
+                name=name,
+                email=email,
+                hashed_password=hash_password(password),
+                role=user_role,
+                organization_id=organization.id,
+            ))
+            db.commit()
+        finally:
+            db.close()
 
     resp = client.post("/auth/login", data={"username": email, "password": password})
     assert resp.status_code == 200
