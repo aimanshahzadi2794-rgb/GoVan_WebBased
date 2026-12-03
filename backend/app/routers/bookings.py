@@ -43,7 +43,7 @@ def list_bookings(
                 )
             ),
         )
-    elif user.role in {models.UserRole.admin, models.UserRole.super_admin}:
+    elif user.role == models.UserRole.super_admin:
         pass
     elif user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
         if user.organization_id is None:
@@ -218,9 +218,9 @@ def list_guardian_requests(limit: int = Query(100, ge=1, le=500), offset: int = 
 @router.get("/management", response_model=List[schemas.BookingOut])
 def list_management_bookings(status: Optional[str] = None, service_date: Optional[date] = None, route_id: Optional[int] = None,
     student_id: Optional[int] = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "admin", "super_admin"))):
+    db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "super_admin"))):
     q=db.query(models.Booking).join(models.Route)
-    if manager.role not in {models.UserRole.admin, models.UserRole.super_admin}:
+    if manager.role != models.UserRole.super_admin:
         q=q.filter(models.Route.organization_id==manager.organization_id)
     if status: q=q.filter(models.Booking.status==status)
     if service_date: q=q.filter(models.Booking.service_date==service_date)
@@ -231,7 +231,7 @@ def list_management_bookings(status: Optional[str] = None, service_date: Optiona
 
 
 @router.post("/{booking_id}/approve", response_model=schemas.BookingOut)
-def approve_booking(booking_id: int, payload: schemas.BookingDecision, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "admin", "super_admin"))):
+def approve_booking(booking_id: int, payload: schemas.BookingDecision, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "super_admin"))):
     if db.get_bind().dialect.name == "sqlite":
         db.rollback(); db.execute(text("BEGIN IMMEDIATE"))
     booking=db.query(models.Booking).filter(models.Booking.id==booking_id, models.Booking.is_synthetic.is_(False)).first()
@@ -283,7 +283,7 @@ def approve_booking(booking_id: int, payload: schemas.BookingDecision, db: Sessi
 
 
 @router.post("/{booking_id}/reject", response_model=schemas.BookingOut)
-def reject_booking(booking_id: int, payload: schemas.BookingDecision, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "admin", "super_admin"))):
+def reject_booking(booking_id: int, payload: schemas.BookingDecision, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "super_admin"))):
     if db.get_bind().dialect.name == "sqlite":
         db.rollback(); db.execute(text("BEGIN IMMEDIATE"))
     booking=db.query(models.Booking).filter(models.Booking.id==booking_id, models.Booking.is_synthetic.is_(False)).first()
@@ -310,7 +310,7 @@ def cancel_guardian_request(booking_id: int, db: Session = Depends(get_db), guar
 
 
 @router.post("/{booking_id}/cancel", response_model=schemas.BookingOut)
-def cancel_manager_request(booking_id: int, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "admin", "super_admin"))):
+def cancel_manager_request(booking_id: int, db: Session = Depends(get_db), manager: models.User = Depends(require_role("fleet_manager", "organization_admin", "super_admin"))):
     if db.get_bind().dialect.name == "sqlite":
         db.rollback(); db.execute(text("BEGIN IMMEDIATE"))
     booking=db.query(models.Booking).filter(models.Booking.id==booking_id, models.Booking.is_synthetic.is_(False)).first()

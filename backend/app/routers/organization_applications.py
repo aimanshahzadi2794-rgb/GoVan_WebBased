@@ -151,65 +151,39 @@ def submit_organization_application(
         models.Organization.type == payload.organization_type,
     ).first()
 
-    raw_token = None
-    if not existing_organization:
-        if application is None:
-            application = models.OrganizationApplication(
-                reference=str(uuid.uuid4()),
-                organization_name=payload.organization_name,
-                organization_type=payload.organization_type,
-                contact_person_name=payload.contact_person_name,
-                contact_email=str(payload.contact_email).lower(),
-                contact_phone=payload.contact_phone,
-                city=payload.city,
-                address=payload.address,
-                description=payload.description,
-                status="pending",
-            )
-            db.add(application)
-            try:
-                db.flush()
-                db.add(models.ActivityLog(
-                    actor_id=None,
-                    organization_id=None,
-                    action="organization_application.submitted",
-                    entity_type="organization_application",
-                    entity_id=application.id,
-                    details={"reference": application.reference},
-                ))
-            except IntegrityError:
-                db.rollback()
-                application = db.query(models.OrganizationApplication).filter(
-                    func.lower(models.OrganizationApplication.organization_name)
-                    == payload.organization_name.lower(),
-                    func.lower(models.OrganizationApplication.contact_email)
-                    == str(payload.contact_email).lower(),
-                    models.OrganizationApplication.status == "pending",
-                ).first()
-        if application is not None and application.email_verified_at is None:
-            raw_token = _new_application_token(
-                db,
-                application,
-                "email_verification",
-                datetime.now(timezone.utc) + EMAIL_VERIFICATION_TTL,
-            )
-            try:
-                db.commit()
-            except IntegrityError:
-                db.rollback()
-                # Keep a uniform public response to avoid confirming an existing
-                # organization or application to an unverified caller.
-                raw_token = None
-            if raw_token is not None:
-                db.refresh(application)
-                _deliver_verification(application, raw_token)
-        else:
+    if not existing_organization and application is None:
+        application = models.OrganizationApplication(
+            reference=str(uuid.uuid4()),
+            organization_name=payload.organization_name,
+            organization_type=payload.organization_type,
+            contact_person_name=payload.contact_person_name,
+            contact_email=str(payload.contact_email).lower(),
+            contact_phone=payload.contact_phone,
+            city=payload.city,
+            address=payload.address,
+            description=payload.description,
+            status="pending",
+        )
+        db.add(application)
+        try:
+            db.flush()
+            db.add(models.ActivityLog(
+                actor_id=None,
+                organization_id=None,
+                action="organization_application.submitted",
+                entity_type="organization_application",
+                entity_id=application.id,
+                details={"reference": application.reference},
+            ))
+            db.commit()
+        except IntegrityError:
             db.rollback()
+    else:
+        db.rollback()
 
-    configured = email_delivery_configured("organization_verification")
     return schemas.OrganizationApplicationSubmissionOut(
-        message=_delivery_response_message(configured),
-        email_delivery_configured=configured,
+        message="Application received. The Super Admin can now review it.",
+        email_delivery_configured=False,
     )
 
 
@@ -336,8 +310,8 @@ def provision_fleet_manager(
     ).with_for_update().first()
     if application is None:
         raise HTTPException(status_code=404, detail="Organization application not found")
-    if application.status != "approved" or application.email_verified_at is None:
-        raise HTTPException(status_code=409, detail="Only verified, approved applications can be provisioned")
+    if application.status != "approved":
+        raise HTTPException(status_code=409, detail="Only approved applications can be provisioned")
     if application.organization_id is None:
         raise HTTPException(status_code=409, detail="Approved application has no linked organization")
     organization = db.get(models.Organization, application.organization_id)
@@ -529,9 +503,6 @@ def approve_organization_application(
     application = _get_application(db, application_id)
     if application.status != "pending":
         raise HTTPException(status_code=409, detail="Only pending applications can be approved")
-    if application.email_verified_at is None:
-        raise HTTPException(status_code=409, detail="Applicant email must be verified before approval")
-
     existing = db.query(models.Organization.id).filter(
         func.lower(models.Organization.name) == application.organization_name.lower(),
         models.Organization.type == application.organization_type,

@@ -8,12 +8,12 @@ function authHeaders() {
 async function request(url, options) {
   try {
     const response = await fetch(url, options);
-    window.dispatchEvent(new CustomEvent("travelease:connection", {
+    window.dispatchEvent(new CustomEvent("govan:connection", {
       detail: { online: true },
     }));
     return response;
   } catch (error) {
-    window.dispatchEvent(new CustomEvent("travelease:connection", {
+    window.dispatchEvent(new CustomEvent("govan:connection", {
       detail: { online: false },
     }));
     throw error;

@@ -18,7 +18,7 @@ def list_maintenance(
     admin: models.User = Depends(require_organization_manager()),
 ):
     q = db.query(models.MaintenanceRecord)
-    if admin.role not in {models.UserRole.admin, models.UserRole.super_admin}:
+    if admin.role != models.UserRole.super_admin:
         q = q.join(models.Vehicle).filter(models.Vehicle.organization_id == admin.organization_id)
     if vehicle_id is not None:
         q = q.filter(models.MaintenanceRecord.vehicle_id == vehicle_id)

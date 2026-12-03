@@ -4,8 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 0.0.0.0 --port 5173 --strictPort",
+    "dev:superadmin": "vite --host 0.0.0.0 --port 5175 --strictPort --mode superadmin",
     "build": "vite build",
+    "build:superadmin": "vite build --mode superadmin --outDir dist-superadmin",
     "preview": "vite preview",
     "lint": "eslint src --ext .js,.jsx"
   },

@@ -21,8 +21,7 @@ class UserRole(str, enum.Enum):
     super_admin = "super_admin"
     organization_admin = "organization_admin"
     fleet_manager = "fleet_manager"
-    # Keep `admin` for existing installations and seed accounts. It has the
-    # same platform-wide access as super_admin until those accounts are migrated.
+    # Retained for old database rows only; the legacy role has no portal access.
     admin = "admin"
     driver = "driver"
     passenger = "passenger"
@@ -237,6 +236,37 @@ class User(Base):
         cascade="all, delete-orphan",
     )
     driver_dataset_profile = relationship("DriverDatasetProfile", back_populates="user", uselist=False)
+
+
+class OrganizationMemberRequest(Base):
+    __tablename__ = "organization_member_requests"
+    __table_args__ = (
+        CheckConstraint("role IN ('driver', 'passenger', 'guardian')", name="org_member_request_role"),
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="org_member_request_status"),
+        Index(
+            "uq_pending_org_member_request_email",
+            text("lower(email)"),
+            unique=True,
+            sqlite_where=text("status = 'pending'"),
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_org_member_requests_organization_status", "organization_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(160), nullable=False)
+    email = Column(String(320), nullable=False)
+    password_hash = Column(String, nullable=True)
+    role = Column(String(24), nullable=False)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(16), nullable=False, default="pending", server_default="pending")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+
+    organization = relationship("Organization")
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_id])
 
 
 class PasswordResetToken(Base):

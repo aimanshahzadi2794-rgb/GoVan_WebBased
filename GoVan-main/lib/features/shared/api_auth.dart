@@ -12,7 +12,11 @@ class ApiConfig {
         'Set API_BASE_URL with --dart-define for profile and release builds.',
       );
     }
-    return 'http://192.168.1.21:8000';
+    if (kIsWeb) return 'http://localhost:8000';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'http://10.0.2.2:8000',
+      _ => 'http://127.0.0.1:8000',
+    };
   }
 }
 
@@ -143,13 +147,20 @@ class AuthService {
     return u;
   }
 
-  /// Registers a mobile user (`passenger`, `guardian`, or `driver`) against
-  /// `POST /auth/register` and signs in with the created credentials.
-  Future<MobileUser> register({
+  Future<List<Map<String, dynamic>>> organizationOptions() async {
+    final response = await api.request('/auth/organization-options');
+    return (response.data as List)
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  /// Sends a member signup request for organization admin review.
+  Future<void> requestOrganizationMembership({
     required String name,
     required String email,
     required String password,
     required String role,
+    required int organizationId,
   }) async {
     if (destinationForRole(role) == null) {
       throw ApiFailure(
@@ -158,11 +169,16 @@ class AuthService {
       );
     }
     await api.request(
-      '/auth/register',
+      '/auth/member-signup',
       method: 'POST',
-      data: {'name': name, 'email': email, 'password': password, 'role': role},
+      data: {
+        'name': name,
+        'email': email,
+        'password': password,
+        'role': role,
+        'organization_id': organizationId,
+      },
     );
-    return login(email, password);
   }
 
   Future<MobileUser?> restore() async {

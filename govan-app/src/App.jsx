@@ -36,12 +36,12 @@ export default function App() {
         <div className="centered-screen">
           <div className="login-card" style={{ textAlign: "center" }}>
             <div className="login-logo">
-              <img src="/logo.svg" alt="TravelEase" />
-              <div className="wordmark">Travel<span>Ease</span></div>
+              <img src="/logo.svg" alt="GoVan" />
+              <div className="wordmark">Go<span>Van</span></div>
             </div>
             <p className="sub">
               This app is for drivers and passengers. As an <strong>admin</strong>, please use the
-              TravelEase Admin Portal on desktop instead.
+              GoVan Admin Portal on desktop instead.
             </p>
             <button className="secondary" onClick={handleLogout} style={{ width: "100%" }}>
               Log out

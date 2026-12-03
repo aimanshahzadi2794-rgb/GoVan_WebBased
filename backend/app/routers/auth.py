@@ -5,12 +5,13 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 
 from .. import models, schemas
 from ..database import get_db
 from ..auth import hash_action_token, hash_password, verify_password, create_access_token
-from ..deps import get_current_user
+from ..deps import get_current_user, log_activity
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -24,14 +25,199 @@ def _password_reset_hash(token: str) -> str:
 @router.get("/bootstrap-status")
 def bootstrap_status(db: Session = Depends(get_db)):
     needs_first_admin = not db.query(models.User.id).filter(
-        models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
+        models.User.role == models.UserRole.super_admin
     ).first()
     return {"needs_first_admin": needs_first_admin}
 
 
+@router.get("/organization-options", response_model=list[schemas.OrganizationSignupOptionOut])
+def organization_signup_options(db: Session = Depends(get_db)):
+    return (
+        db.query(models.Organization)
+        .filter(models.Organization.is_active.is_(True))
+        .order_by(models.Organization.name, models.Organization.id)
+        .all()
+    )
+
+
+@router.post("/member-signup", response_model=schemas.OrganizationMemberRequestOut, status_code=202)
+def request_organization_membership(payload: schemas.OrganizationMemberSignup, db: Session = Depends(get_db)):
+    organization = db.get(models.Organization, payload.organization_id)
+    if organization is None or not organization.is_active:
+        raise HTTPException(status_code=404, detail="Active organization not found")
+    email = str(payload.email).lower()
+    if db.query(models.User.id).filter(func.lower(models.User.email) == email).first():
+        raise HTTPException(status_code=409, detail="This email already has a GoVan account. Sign in instead.")
+    if db.query(models.OrganizationMemberRequest.id).filter(
+        func.lower(models.OrganizationMemberRequest.email) == email,
+        models.OrganizationMemberRequest.status == "pending",
+    ).first():
+        raise HTTPException(status_code=409, detail="A signup request for this email is already awaiting approval.")
+    request = models.OrganizationMemberRequest(
+        name=payload.name.strip(), email=email, password_hash=hash_password(payload.password),
+        role=payload.role, organization_id=organization.id,
+    )
+    db.add(request)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A signup request for this email is already awaiting approval.") from exc
+    db.refresh(request)
+    return request
+
+
+@router.post(
+    "/organization-admin-signup",
+    response_model=schemas.OrganizationAdminSignupOut,
+    status_code=201,
+)
+def create_organization_admin_account(
+    payload: schemas.OrganizationAdminSignup,
+    db: Session = Depends(get_db),
+):
+    organization = db.get(models.Organization, payload.organization_id)
+    if organization is None or not organization.is_active:
+        raise HTTPException(status_code=404, detail="Active organization not found")
+
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Name cannot be empty")
+    email = str(payload.email).lower()
+    applications = db.query(models.OrganizationApplication).filter(
+        func.lower(models.OrganizationApplication.contact_email) == email
+    )
+    approved_application = applications.filter(
+        models.OrganizationApplication.status == "approved",
+        models.OrganizationApplication.organization_id == organization.id,
+    ).order_by(models.OrganizationApplication.reviewed_at.desc()).first()
+
+    if approved_application is None:
+        approved_for_another_org = applications.filter(
+            models.OrganizationApplication.status == "approved"
+        ).first()
+        if approved_for_another_org:
+            raise HTTPException(
+                status_code=403,
+                detail="This email was approved for a different organization. Select the organization from its approved application.",
+            )
+        if applications.filter(models.OrganizationApplication.status == "pending").first():
+            raise HTTPException(
+                status_code=403,
+                detail="This organization application is still awaiting Super Admin approval.",
+            )
+        if applications.filter(models.OrganizationApplication.status == "rejected").first():
+            raise HTTPException(
+                status_code=403,
+                detail="This email was not approved by the Super Admin.",
+            )
+        raise HTTPException(
+            status_code=403,
+            detail="This email is not approved by the Super Admin for the selected organization.",
+        )
+
+    existing_user = db.query(models.User).filter(
+        func.lower(models.User.email) == email
+    ).first()
+    reused_pending_account = False
+    if existing_user:
+        reusable_admin_request = (
+            existing_user.role == models.UserRole.organization_admin
+            and existing_user.organization_id in (None, organization.id)
+            and not existing_user.is_active
+        )
+        reusable_provisioned_contact = (
+            existing_user.role == models.UserRole.fleet_manager
+            and existing_user.organization_id in (None, organization.id)
+            and not existing_user.is_active
+        )
+        if reusable_admin_request or reusable_provisioned_contact:
+            existing_user.name = name
+            existing_user.hashed_password = hash_password(payload.password)
+            existing_user.role = models.UserRole.organization_admin
+            existing_user.is_active = True
+            existing_user.organization_id = organization.id
+            existing_user.phone = approved_application.contact_phone
+            if reusable_provisioned_contact:
+                db.query(models.OrganizationApplicationWorkflow).filter(
+                    models.OrganizationApplicationWorkflow.fleet_manager_id == existing_user.id
+                ).update(
+                    {
+                        models.OrganizationApplicationWorkflow.fleet_manager_id: None,
+                        models.OrganizationApplicationWorkflow.provisioned_at: None,
+                        models.OrganizationApplicationWorkflow.provisioned_by_id: None,
+                    },
+                    synchronize_session=False,
+                )
+                db.query(models.OrganizationApplicationToken).filter(
+                    models.OrganizationApplicationToken.user_id == existing_user.id,
+                    models.OrganizationApplicationToken.purpose == "fleet_manager_activation",
+                    models.OrganizationApplicationToken.used_at.is_(None),
+                    models.OrganizationApplicationToken.revoked_at.is_(None),
+                ).update(
+                    {models.OrganizationApplicationToken.revoked_at: datetime.now(timezone.utc)},
+                    synchronize_session=False,
+                )
+            user = existing_user
+            reused_pending_account = True
+        elif (
+            existing_user.role == models.UserRole.organization_admin
+            and existing_user.organization_id == organization.id
+            and existing_user.is_active
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="An active account already exists for this email. Sign in instead.",
+            )
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail="This email already has a GoVan account. Sign in or contact the Super Admin.",
+            )
+    else:
+        user = models.User(
+            name=name,
+            email=email,
+            hashed_password=hash_password(payload.password),
+            role=models.UserRole.organization_admin,
+            organization_id=organization.id,
+            is_active=True,
+            phone=approved_application.contact_phone,
+        )
+        db.add(user)
+        db.flush()
+
+    log_activity(
+        db,
+        user,
+        "organization_admin_account.created_from_approved_application",
+        "user",
+        user.id,
+        organization_id=organization.id,
+        details={
+            "application_reference": approved_application.reference,
+            "reused_pending_account": reused_pending_account,
+        },
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This email already has a GoVan account") from exc
+
+    return schemas.OrganizationAdminSignupOut(
+        message="Organization Admin account created. You can sign in now."
+    )
+
+
 @router.post("/register", response_model=schemas.UserOut, status_code=201)
 def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
-    requested_platform_admin = payload.role in {"admin", "super_admin"}
+    requested_platform_admin = payload.role == "super_admin"
+    if payload.role in {"passenger", "driver", "guardian"}:
+        raise HTTPException(
+            status_code=403,
+            detail="Choose an organization and submit a signup request for its admin approval",
+        )
     if requested_platform_admin and db.get_bind().dialect.name == "sqlite":
         db.execute(text("BEGIN IMMEDIATE"))
 
@@ -45,7 +231,7 @@ def register(payload: schemas.UserCreate, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
     if requested_platform_admin and db.query(models.User.id).filter(
-        models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin])
+        models.User.role == models.UserRole.super_admin
     ).first():
         raise HTTPException(status_code=403, detail="The first administrator has already been created")
     user = models.User(
@@ -66,6 +252,12 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     # OAuth2PasswordRequestForm uses "username" as the field name; we treat it as email.
     user = db.query(models.User).filter(models.User.email == form_data.username).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
+        pending = db.query(models.OrganizationMemberRequest).filter(
+            func.lower(models.OrganizationMemberRequest.email) == form_data.username.lower(),
+            models.OrganizationMemberRequest.status == "pending",
+        ).first()
+        if pending and pending.password_hash and verify_password(form_data.password, pending.password_hash):
+            raise HTTPException(status_code=403, detail="Your signup request is awaiting organization admin approval.")
         raise HTTPException(status_code=401, detail="Incorrect email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="This account is inactive")

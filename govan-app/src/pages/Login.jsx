@@ -91,9 +91,9 @@ export default function Login({ onLoggedIn }) {
 
       <div className="login-card">
         <div className="login-logo">
-          <img src="/logo.svg" alt="TravelEase" />
+          <img src="/logo.svg" alt="GoVan" />
           <div className="wordmark">
-            Travel<span>Ease</span>
+            Go<span>Van</span>
           </div>
         </div>
         <p className="sub">
@@ -203,7 +203,7 @@ export default function Login({ onLoggedIn }) {
             </button>
           </p>
         )}
-        <p className="hint-text">Fleet admin? Use the TravelEase Admin Portal on desktop instead.</p>
+        <p className="hint-text">Fleet admin? Use the GoVan Admin Portal on desktop instead.</p>
       </div>
     </div>
   );

@@ -49,7 +49,7 @@ def _profile_query(db: Session, user: models.User):
         joinedload(models.StudentTransportProfile.assigned_route),
     ).filter(models.User.role == models.UserRole.passenger, models.User.is_active.is_(True))
 
-    if user.role in {models.UserRole.admin, models.UserRole.super_admin}:
+    if user.role == models.UserRole.super_admin:
         return query
     if user.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager}:
         if user.organization_id is None:

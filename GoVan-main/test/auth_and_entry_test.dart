@@ -41,35 +41,22 @@ class _FakeApiClient extends ApiClient {
 }
 
 void main() {
-  test('AuthService.register posts to /auth/register then logs in', () async {
+  test('member signup submits an organization approval request without signing in', () async {
     final calls = <(String, String, Object?, bool)>[];
     final store = _MemoryTokenStore();
     final api = _FakeApiClient((path, method, data, form) async {
       calls.add((path, method, data, form));
-      if (path == '/auth/register') {
+      if (path == '/auth/member-signup') {
         return Response(
           requestOptions: RequestOptions(path: path),
-          statusCode: 201,
+          statusCode: 202,
           data: {
-            'id': 11,
+            'id': 31,
             'name': 'Sara Ali',
             'email': 'sara@school.edu',
             'role': 'guardian',
-          },
-        );
-      }
-      if (path == '/auth/login') {
-        return Response(
-          requestOptions: RequestOptions(path: path),
-          statusCode: 200,
-          data: {
-            'access_token': 'jwt-token-123',
-            'user': {
-              'id': 11,
-              'name': 'Sara Ali',
-              'email': 'sara@school.edu',
-              'role': 'guardian',
-            },
+            'organization_id': 22,
+            'created_at': '2026-12-03T10:00:00Z',
           },
         );
       }
@@ -77,29 +64,29 @@ void main() {
     });
 
     final auth = AuthService(storage: store, api: api);
-    final user = await auth.register(
+    await auth.requestOrganizationMembership(
       name: 'Sara Ali',
       email: 'sara@school.edu',
       password: 'Password123',
       role: 'guardian',
+      organizationId: 22,
     );
 
-    expect(user.role, 'guardian');
-    expect(await store.read(), 'jwt-token-123');
-    expect(calls.length, 2);
-    expect(calls[0].$1, '/auth/register');
-    expect(calls[0].$2, 'POST');
-    expect(calls[0].$3, {
+    expect(auth.user, isNull);
+    expect(await store.read(), isNull);
+    expect(calls.length, 1);
+    expect(calls.single.$1, '/auth/member-signup');
+    expect(calls.single.$2, 'POST');
+    expect(calls.single.$3, {
       'name': 'Sara Ali',
       'email': 'sara@school.edu',
       'password': 'Password123',
       'role': 'guardian',
+      'organization_id': 22,
     });
-    expect(calls[1].$1, '/auth/login');
-    expect(calls[1].$4, isTrue);
   });
 
-  test('AuthService.register surfaces server failure without faking success',
+  test('member signup surfaces a server failure without faking success',
       () async {
     final store = _MemoryTokenStore();
     final api = _FakeApiClient((path, method, data, form) async {
@@ -108,11 +95,12 @@ void main() {
     final auth = AuthService(storage: store, api: api);
 
     await expectLater(
-      auth.register(
+      auth.requestOrganizationMembership(
         name: 'Sara Ali',
         email: 'sara@school.edu',
         password: 'Password123',
         role: 'passenger',
+        organizationId: 22,
       ),
       throwsA(
         isA<ApiFailure>().having(
