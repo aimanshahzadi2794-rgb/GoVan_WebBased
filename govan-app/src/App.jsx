@@ -29,7 +29,7 @@ export default function App() {
     );
   }
 
-  if (user.role === "admin") {
+  if (["admin", "super_admin", "organization_admin", "fleet_manager"].includes(user.role)) {
     return (
       <>
         <OfflineBanner />
@@ -40,8 +40,7 @@ export default function App() {
               <div className="wordmark">Go<span>Van</span></div>
             </div>
             <p className="sub">
-              This app is for drivers and passengers. As an <strong>admin</strong>, please use the
-              GoVan Admin Portal on desktop instead.
+              This app serves drivers, passengers and guardians. Management accounts should use the GoVan Admin Portal.
             </p>
             <button className="secondary" onClick={handleLogout} style={{ width: "100%" }}>
               Log out
@@ -57,6 +56,19 @@ export default function App() {
     passenger: <PassengerDashboard user={user} />,
     guardian: <GuardianDashboard user={user} />,
   };
+
+  if (!dashboardByRole[user.role]) {
+    return (
+      <div className="centered-screen">
+        <div className="login-card" style={{ textAlign: "center" }}>
+          <p className="sub">This account role is not available in the Parent PWA.</p>
+          <button className="secondary" onClick={handleLogout} style={{ width: "100%" }}>
+            Log out
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>

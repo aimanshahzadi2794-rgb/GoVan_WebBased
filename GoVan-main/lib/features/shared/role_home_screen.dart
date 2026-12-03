@@ -9,7 +9,8 @@ import 'models.dart';
 typedef _Row = Map<String, dynamic>;
 
 class RoleHomeScreen extends StatefulWidget {
-  const RoleHomeScreen({super.key, required this.role});
+  const RoleHomeScreen({super.key, required this.role, this.auth});
+  final AuthService? auth;
   final UserRole role;
   @override
   State<RoleHomeScreen> createState() => _RoleHomeScreenState();
@@ -26,7 +27,8 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       _activeTrips = [],
       _notifications = [],
       _alerts = [];
-  ApiClient get _api => authService.api;
+  AuthService get _auth => widget.auth ?? authService;
+  ApiClient get _api => _auth.api;
   bool get _student => widget.role == UserRole.student;
   bool get _guardian => widget.role == UserRole.guardian;
   String get _role => _student
@@ -116,10 +118,11 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     } on ApiFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(
           () => _error = 'Could not load your account data. Pull to refresh.',
         );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -129,7 +132,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     setState(() => _busy = true);
     try {
       await _api.request(
-        '/trips/' + trip['id'].toString() + '/' + action,
+        '/trips/${trip['id']}/$action',
         method: 'POST',
         data: const {},
       );
@@ -145,15 +148,16 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     setState(() => _busy = true);
     try {
       var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied)
+      if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
+      }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
         throw ApiFailure('Allow location access to share your trip location.');
       }
       final p = await Geolocator.getCurrentPosition();
       await _api.request(
-        '/trips/' + trip['id'].toString() + '/location',
+        '/trips/${trip['id']}/location',
         method: 'POST',
         data: {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy},
       );
@@ -193,7 +197,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     if (notification['read_at'] != null) return;
     try {
       await _api.request(
-        '/notifications/' + notification['id'].toString() + '/read',
+        '/notifications/${notification['id']}/read',
         method: 'PATCH',
         data: const {},
       );
@@ -204,16 +208,18 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   }
 
   Future<void> _logout() async {
-    await authService.logout();
-    if (mounted)
+    await _auth.logout();
+    if (mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/welcome', (_) => false);
+    }
   }
 
   void _message(String value) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(value)));
+    }
   }
 
   @override
@@ -226,7 +232,13 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           children: const [
             GoVanLogo(size: GoVanLogoSize.small, brightness: Brightness.dark),
             SizedBox(width: 10),
-            Text('GoVan', style: TextStyle(fontWeight: FontWeight.w800)),
+            Flexible(
+              child: Text(
+                'GoVan',
+                style: TextStyle(fontWeight: FontWeight.w800),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
@@ -284,13 +296,14 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     }
     if (_student) {
       if (_tab == 1) return _routesPage();
-      if (_tab == 2)
+      if (_tab == 2) {
         return _listPage(
           'Assigned trips',
           _activeTrips,
           _tripTitle,
           _tripDetail,
         );
+      }
       return _homePage(
         'My bookings',
         _bookings,
@@ -306,17 +319,16 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       if (_tab == 3) return _guardianBookingsPage();
       return _guardianHomePage();
     }
-    if (_tab == 1)
+    if (_tab == 1) {
       return _listPage(
         'Passenger assignments',
         _assignments,
         (x) => x['student_name']?.toString() ?? 'Passenger',
         (x) =>
-            (x['boarding_stop_name'] ?? 'Pickup not set').toString() +
-            ' to ' +
-            (x['dropoff_stop_name'] ?? 'Drop-off not set').toString(),
+            '${x['boarding_stop_name'] ?? 'Pickup not set'} to ${x['dropoff_stop_name'] ?? 'Drop-off not set'}',
       );
-    if (_tab == 2)
+    }
+    if (_tab == 2) {
       return _listPage(
         'Assigned trips',
         _trips,
@@ -324,6 +336,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         _tripDetail,
         driverActions: true,
       );
+    }
     if (_tab == 3) return _safetyPage();
     return _homePage(
       'Upcoming trips',
@@ -346,7 +359,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(
-        'Hello, ' + (_user?['name']?.toString() ?? ''),
+        'Hello, ${_user?['name']?.toString() ?? ''}',
         style: const TextStyle(
           fontSize: 24,
           fontWeight: FontWeight.w800,
@@ -1007,7 +1020,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   Future<void> _cancelGuardianBooking(_Row booking) async {
     try {
       await _api.request(
-        '/bookings/requests/' + booking['id'].toString() + '/cancel',
+        '/bookings/requests/${booking['id']}/cancel',
         method: 'PATCH',
         data: const {},
       );
@@ -1196,7 +1209,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         (x) => _record(
           x,
           x['title']?.toString() ?? 'Update',
-          (x['message'] ?? '').toString() + '\n' + _date(x['created_at']),
+          '${x['message'] ?? ''}\n${_date(x['created_at'])}',
           onTap: () => _openNotification(x),
         ),
       ),
@@ -1218,11 +1231,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       _empty('No alerts recorded', 'Alerts sent from your account appear here.')
     else
       ..._alerts.map(
-        (x) => _record(
-          x,
-          'Alert ' + (x['status'] ?? '').toString(),
-          _date(x['created_at']),
-        ),
+        (x) => _record(x, 'Alert ${x['status'] ?? ''}', _date(x['created_at'])),
       ),
   ];
 
@@ -1240,7 +1249,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         'Organization',
         u['organization_id'] == null
             ? 'Not assigned'
-            : 'Organization #' + u['organization_id'].toString(),
+            : 'Organization #${u['organization_id']}',
       ),
       _detail('Account status', u['is_active'] == true ? 'Active' : 'Inactive'),
       _detail('Phone', u['phone']?.toString() ?? 'Not provided'),
@@ -1274,12 +1283,13 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     Widget? trailing = action;
     if (driverActions) {
       final status = row['status']?.toString();
-      if (status == 'scheduled')
+      if (status == 'scheduled') {
         trailing = TextButton(
           onPressed: _busy ? null : () => _tripAction(row, 'start'),
           child: const Text('Start'),
         );
-      if (status == 'active')
+      }
+      if (status == 'active') {
         trailing = PopupMenuButton<String>(
           onSelected: (value) =>
               value == 'end' ? _tripAction(row, 'end') : _shareLocation(row),
@@ -1291,6 +1301,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
             PopupMenuItem(value: 'end', child: Text('Complete trip')),
           ],
         );
+      }
     }
     return Card(
       color: Colors.white,
@@ -1349,20 +1360,12 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           .where((r) => r['id'] == x['route_id'])
           .firstOrNull?['name']
           ?.toString() ??
-      'Route ' + (x['route_id'] ?? '').toString();
+      'Route ${x['route_id'] ?? ''}';
   String _tripDetail(_Row x) =>
-      (x['status'] ?? 'Trip').toString() +
-      ' · ' +
-      (x['service_date'] ?? 'Date not set').toString();
+      '${x['status'] ?? 'Trip'} · ${x['service_date'] ?? 'Date not set'}';
   String _bookingTitle(_Row x) => x['route_name']?.toString() ?? 'Booking';
   String _bookingDetail(_Row x) =>
-      (x['status'] ?? '').toString() +
-      ' · ' +
-      (x['service_date'] ?? 'Date not set').toString() +
-      '\n' +
-      (x['boarding_stop_name'] ?? 'Pickup not set').toString() +
-      ' → ' +
-      (x['dropoff_stop_name'] ?? 'Drop-off not set').toString();
+      '${x['status'] ?? ''} · ${x['service_date'] ?? 'Date not set'}\n${x['boarding_stop_name'] ?? 'Pickup not set'} → ${x['dropoff_stop_name'] ?? 'Drop-off not set'}';
 
   Widget _metric(String title, int value) => Card(
     color: Colors.white,
@@ -1488,7 +1491,7 @@ class _RideRequestDialogState extends State<_RideRequestDialog> {
         .toList();
     return AlertDialog(
       title: Text(
-        'Request ride · ' + (widget.route['name']?.toString() ?? 'Route'),
+        'Request ride · ${widget.route['name']?.toString() ?? 'Route'}',
       ),
       content: SingleChildScrollView(
         child: Column(

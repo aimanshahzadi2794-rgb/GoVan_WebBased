@@ -17,6 +17,9 @@ export default function Login({ onLoggedIn }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState("passenger");
+  const [organizations, setOrganizations] = useState([]);
+  const [organizationId, setOrganizationId] = useState("");
+  const [organizationsLoading, setOrganizationsLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,6 +32,21 @@ export default function Login({ onLoggedIn }) {
     }
   }, []);
 
+  useEffect(() => {
+    if (mode !== "register") return undefined;
+    let active = true;
+    setOrganizationsLoading(true);
+    setError("");
+    api.organizationOptions()
+      .then((items) => {
+        if (!active) return;
+        setOrganizations(items);
+        setOrganizationId(items.length ? String(items[0].id) : "");
+      })
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setOrganizationsLoading(false); });
+    return () => { active = false; };
+  }, [mode]);
   async function submit(e) {
     e.preventDefault();
     setError("");
@@ -40,9 +58,17 @@ export default function Login({ onLoggedIn }) {
     setBusy(true);
     try {
       if (mode === "register") {
-        await api.register({ name, email, password, role });
-        const user = await api.login(email, password);
-        onLoggedIn(user);
+        await api.requestOrganizationMembership({
+          name,
+          email,
+          password,
+          role,
+          organization_id: Number(organizationId),
+        });
+        setPassword("");
+        setConfirmPassword("");
+        setNotice("Signup request submitted. You can sign in after the organization admin approves it.");
+        setMode("login");
       } else if (mode === "forgot") {
         const result = await api.forgotPassword(email);
         setNotice(result.message);
@@ -151,10 +177,33 @@ export default function Login({ onLoggedIn }) {
             </div>
           )}
 
+          {mode === "register" && (
+            <div className="field">
+              <label>Organization</label>
+              <select
+                value={organizationId}
+                onChange={(e) => setOrganizationId(e.target.value)}
+                required
+                disabled={organizationsLoading || organizations.length === 0}
+              >
+                <option value="" disabled>
+                  {organizationsLoading ? "Loading organizations..." : "Select your organization"}
+                </option>
+                {organizations.map((organization) => (
+                  <option key={organization.id} value={organization.id}>
+                    {organization.name}
+                  </option>
+                ))}
+              </select>
+              {!organizationsLoading && organizations.length === 0 && (
+                <small>No organizations are accepting member requests right now.</small>
+              )}
+            </div>
+          )}
           {error && <div className="error-text">{error}</div>}
           {notice && <div className="hint-text" role="status">{notice}</div>}
 
-          <button type="submit" disabled={busy} style={{ width: "100%" }}>
+          <button type="submit" disabled={busy || (mode === "register" && (organizationsLoading || !organizationId))} style={{ width: "100%" }}>
             {busy
               ? "Please wait..."
               : mode === "login"

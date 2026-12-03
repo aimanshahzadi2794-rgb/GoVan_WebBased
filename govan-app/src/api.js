@@ -76,15 +76,19 @@ export const api = {
     return data.user;
   },
 
-  async register(payload) {
-    const res = await request(`${BASE_URL}/auth/register`, {
+  async organizationOptions() {
+    const res = await request(`${BASE_URL}/auth/organization-options`, {});
+    return handle(res);
+  },
+
+  async requestOrganizationMembership(payload) {
+    const res = await request(`${BASE_URL}/auth/member-signup`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     return handle(res);
   },
-
   async forgotPassword(email) {
     const res = await request(`${BASE_URL}/auth/forgot-password`, {
       method: "POST",
