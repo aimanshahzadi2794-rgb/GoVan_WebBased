@@ -11,8 +11,8 @@ export default defineConfig({
       manifestFilename: "manifest.json",
       includeAssets: ["logo.svg", "logo.png", "pwa-192.png", "pwa-512.png"],
       manifest: {
-        name: "TravelEase",
-        short_name: "TravelEase",
+        name: "GoVan",
+        short_name: "GoVan",
         description: "Track your ride, share your location, stay connected.",
         theme_color: "#0093E0",
         background_color: "#0093E0",

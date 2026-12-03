@@ -41,7 +41,7 @@ export default function EmergencyPanel({ activeTrip }) {
   }, []);
 
   async function raiseSOS() {
-    if (!confirm("Send an SOS alert to TravelEase administrators?")) return;
+    if (!confirm("Send an SOS alert to GoVan administrators?")) return;
     setSending(true);
     setError("");
     setNotice("");

@@ -1,12 +1,38 @@
-import React, { useState } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import Login from "./pages/Login.jsx";
 import AdminDashboard from "./pages/AdminDashboard.jsx";
 import TopBar from "./components/TopBar.jsx";
 
+const IS_SUPER_ADMIN_PORTAL = import.meta.env.VITE_PORTAL === "superadmin";
+const SUPER_ADMIN_URL = import.meta.env.VITE_SUPER_ADMIN_URL || "http://localhost:5175";
+
 export default function App() {
-  const [user, setUser] = useState(api.currentUser());
+  const [user, setUser] = useState(() => {
+    const savedUser = api.currentUser();
+    const allowedRole = IS_SUPER_ADMIN_PORTAL
+      ? savedUser?.role === "super_admin"
+      : ["organization_admin", "fleet_manager"].includes(savedUser?.role);
+
+    if (savedUser && !allowedRole) {
+      api.logout();
+      return null;
+    }
+    return savedUser;
+  });
+  const legacySuperAdminPath = !IS_SUPER_ADMIN_PORTAL && window.location.pathname.replace(/\/+$/, "") === "/superadmin";
+
+  useEffect(() => {
+    document.title = IS_SUPER_ADMIN_PORTAL ? "GoVan Super Admin" : "GoVan Organization Admin";
+  }, []);
+
+  useEffect(() => {
+    if (legacySuperAdminPath) {
+      window.location.replace(`${SUPER_ADMIN_URL}/?${new URLSearchParams(window.location.search)}`);
+    }
+  }, [legacySuperAdminPath]);
+
+  if (legacySuperAdminPath) return null;
 
   function handleLogout() {
     api.logout();
@@ -14,36 +40,13 @@ export default function App() {
   }
 
   if (!user) {
-    return <Login onLoggedIn={setUser} />;
-  }
-
-  if (!["admin", "super_admin", "organization_admin", "fleet_manager"].includes(user.role)) {
-    return (
-      <div className="centered-screen">
-        <div className="login-card" style={{ textAlign: "center" }}>
-          <div className="login-logo">
-            <img src="/logo.svg" alt="TravelEase" />
-            <div className="wordmark">Travel<span>Ease</span> Admin</div>
-          </div>
-          <p className="sub">
-            This portal is for administrators only. As a <strong>{user.role}</strong>, please use the
-            TravelEase app on your phone instead.
-          </p>
-          <button className="secondary" onClick={handleLogout} style={{ width: "100%" }}>
-            Log out
-          </button>
-        </div>
-      </div>
-    );
+    return <Login onLoggedIn={setUser} portal={IS_SUPER_ADMIN_PORTAL ? "superadmin" : "organization"} />;
   }
 
   return (
     <div className="app-shell">
       <TopBar user={user} onLogout={handleLogout} />
-      <Routes>
-        <Route path="/" element={<AdminDashboard user={user} />} />
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
+      <AdminDashboard user={user} />
     </div>
   );
 }

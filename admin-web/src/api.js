@@ -92,8 +92,40 @@ export const api = {
     return handle(res);
   },
 
+  async getOrganizationSignupOptions() {
+    return this.get("/auth/organization-options");
+  },
+
+  async createOrganizationAdminAccount(payload) {
+    return this.post("/auth/organization-admin-signup", payload);
+  },
+
   async getUsers() {
     return this.get("/users/");
+  },
+
+  async getOrganizationAdminRequests() {
+    return this.get("/users/organization-admin-requests");
+  },
+
+  async getMemberRegistrationRequests() {
+    return this.get("/users/member-registration-requests");
+  },
+
+  async approveMemberRegistrationRequest(requestId) {
+    return this.post(`/users/member-registration-requests/${requestId}/approve`);
+  },
+
+  async rejectMemberRegistrationRequest(requestId) {
+    return this.post(`/users/member-registration-requests/${requestId}/reject`);
+  },
+
+  async approveOrganizationAdminRequest(userId) {
+    return this.post(`/users/${userId}/approve-organization-admin`);
+  },
+
+  async rejectOrganizationAdminRequest(userId) {
+    return this.del(`/users/${userId}/organization-admin-request`);
   },
 
   async createUser(payload) {
@@ -118,6 +150,18 @@ export const api = {
 
   async getOrganizations() {
     return this.get("/organizations/");
+  },
+
+  async getOrganizationApplications() {
+    return this.get("/organization-applications/");
+  },
+
+  async approveOrganizationApplication(applicationId) {
+    return this.post(`/organization-applications/${applicationId}/approve`);
+  },
+
+  async rejectOrganizationApplication(applicationId, rejection_reason) {
+    return this.post(`/organization-applications/${applicationId}/reject`, { rejection_reason });
   },
 
   async createOrganization(payload) {

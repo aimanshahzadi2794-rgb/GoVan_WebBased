@@ -1,14 +1,12 @@
 import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:geolocator/geolocator.dart';
-import '../../app/widgets/govan_cards.dart';
+import '../../app/theme/govan_colors.dart';
 import '../../app/widgets/govan_logo.dart';
-import 'design_system.dart';
-import 'mock_transport_repository.dart';
-import 'models.dart';
 import 'api_auth.dart';
+import 'models.dart';
+
+typedef _Row = Map<String, dynamic>;
 
 class RoleHomeScreen extends StatefulWidget {
   const RoleHomeScreen({super.key, required this.role});
@@ -18,445 +16,489 @@ class RoleHomeScreen extends StatefulWidget {
 }
 
 class _RoleHomeScreenState extends State<RoleHomeScreen> {
-  final repo = MockTransportRepository.instance;
-  int index = 0;
-  String childId = 'stu-01';
-  late String _driverPhone;
-  late String _driverLicenseNumber;
-  late String _driverLicenseExpiry;
-  StreamSubscription<Position>? _positionSubscription;
-  Position? _lastPosition;
-  String _locationStatus = 'Location not shared on this device.';
+  int _tab = 0;
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+  _Row? _user;
+  List<_Row> _routes = [], _bookings = [], _trips = [], _children = [];
+  List<_Row> _assignments = [],
+      _activeTrips = [],
+      _notifications = [],
+      _alerts = [];
+  ApiClient get _api => authService.api;
+  bool get _student => widget.role == UserRole.student;
+  bool get _guardian => widget.role == UserRole.guardian;
+  String get _role => _student
+      ? 'Student'
+      : _guardian
+      ? 'Guardian'
+      : 'Driver';
+  List<(String, IconData)> get _tabs => _student
+      ? [
+          ('Home', Icons.home_rounded),
+          ('Routes', Icons.route_rounded),
+          ('Trips', Icons.directions_bus_rounded),
+          ('Updates', Icons.notifications_none_rounded),
+          ('Profile', Icons.person_outline_rounded),
+        ]
+      : _guardian
+      ? [
+          ('Home', Icons.home_rounded),
+          ('Routes', Icons.route_rounded),
+          ('Children', Icons.family_restroom_rounded),
+          ('Bookings', Icons.event_note_rounded),
+          ('Profile', Icons.person_outline_rounded),
+        ]
+      : [
+          ('Today', Icons.today_rounded),
+          ('Passengers', Icons.groups_rounded),
+          ('Trips', Icons.route_rounded),
+          ('Safety', Icons.shield_outlined),
+          ('Profile', Icons.person_outline_rounded),
+        ];
 
   @override
   void initState() {
     super.initState();
-    _driverPhone = repo.driverProfile.phone;
-    _driverLicenseNumber = repo.driverProfile.licenseNumber;
-    _driverLicenseExpiry = repo.driverProfile.licenseExpiry;
+    unawaited(_load());
+  }
+
+  Future<dynamic> _get(String path) async => (await _api.request(path)).data;
+  List<_Row> _rows(dynamic value) => (value as List? ?? const [])
+      .whereType<Map>()
+      .map((item) => _Row.from(item))
+      .toList();
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final user = _Row.from(await _get('/auth/me') as Map);
+      final result = await Future.wait([
+        _get('/routes/'),
+        (_student || _guardian)
+            ? _get('/bookings/')
+            : Future.value(<dynamic>[]),
+        _get('/trips/'),
+        _get('/notifications/'),
+        _guardian ? _get('/guardian/passengers') : Future.value(<dynamic>[]),
+        widget.role == UserRole.driver
+            ? _get('/bookings/driver/assignments')
+            : Future.value(<dynamic>[]),
+        (_student || _guardian)
+            ? _get('/trips/active-for-me')
+            : _get('/alerts/mine'),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _user = user;
+        _routes = _rows(
+          result[0],
+        ).where((x) => x['is_synthetic'] != true).toList();
+        _bookings = _rows(
+          result[1],
+        ).where((x) => x['is_synthetic'] != true).toList();
+        _trips = _rows(
+          result[2],
+        ).where((x) => x['is_simulated'] != true).toList();
+        _notifications = _rows(result[3]);
+        _children = _rows(result[4]);
+        _assignments = _rows(result[5]);
+        if (_student || _guardian) {
+          _activeTrips = _rows(result[6]);
+        } else {
+          _alerts = _rows(result[6]);
+        }
+      });
+    } on ApiFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => _error = 'Could not load your account data. Pull to refresh.',
+        );
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _tripAction(_Row trip, String action) async {
+    setState(() => _busy = true);
+    try {
+      await _api.request(
+        '/trips/' + trip['id'].toString() + '/' + action,
+        method: 'POST',
+        data: const {},
+      );
+      await _load();
+    } on ApiFailure catch (e) {
+      _message(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareLocation(_Row trip) async {
+    setState(() => _busy = true);
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied)
+        permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        throw ApiFailure('Allow location access to share your trip location.');
+      }
+      final p = await Geolocator.getCurrentPosition();
+      await _api.request(
+        '/trips/' + trip['id'].toString() + '/location',
+        method: 'POST',
+        data: {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy},
+      );
+      await _load();
+      _message('Live location shared.');
+    } on ApiFailure catch (e) {
+      _message(e.message);
+    } catch (_) {
+      _message('Could not get your location. Check device settings.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _sendSos() async {
+    setState(() => _busy = true);
+    try {
+      final data = <String, dynamic>{};
+      final trip = _trips.where((x) => x['status'] == 'active').firstOrNull;
+      if (trip != null) data['trip_id'] = trip['id'];
+      try {
+        final p = await Geolocator.getCurrentPosition();
+        data['lat'] = p.latitude;
+        data['lng'] = p.longitude;
+      } catch (_) {}
+      await _api.request('/alerts/', method: 'POST', data: data);
+      await _load();
+      _message('Safety alert sent.');
+    } on ApiFailure catch (e) {
+      _message(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openNotification(_Row notification) async {
+    if (notification['read_at'] != null) return;
+    try {
+      await _api.request(
+        '/notifications/' + notification['id'].toString() + '/read',
+        method: 'PATCH',
+        data: const {},
+      );
+      await _load();
+    } on ApiFailure catch (e) {
+      _message(e.message);
+    }
+  }
+
+  Future<void> _logout() async {
+    await authService.logout();
+    if (mounted)
+      Navigator.pushNamedAndRemoveUntil(context, '/welcome', (_) => false);
+  }
+
+  void _message(String value) {
+    if (mounted)
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(value)));
   }
 
   @override
-  void dispose() {
-    unawaited(_positionSubscription?.cancel());
-    super.dispose();
-  }
-
-  String get roleName => switch (widget.role) {
-    UserRole.student => 'Student',
-    UserRole.guardian => 'Guardian',
-    UserRole.driver => 'Driver',
-  };
-  List<(String, IconData)> get nav => switch (widget.role) {
-    UserRole.student => [
-      ('Home', Icons.home_rounded),
-      ('Book', Icons.add_road_rounded),
-      ('Track', Icons.map_outlined),
-      ('Updates', Icons.notifications_none_rounded),
-      ('Profile', Icons.person_outline_rounded),
-    ],
-    UserRole.guardian => [
-      ('Home', Icons.home_rounded),
-      ('Children', Icons.family_restroom_rounded),
-      ('Bookings', Icons.event_note_rounded),
-      ('Activity', Icons.history_rounded),
-      ('More', Icons.grid_view_rounded),
-    ],
-    UserRole.driver => [
-      ('Today', Icons.today_rounded),
-      ('Attendance', Icons.fact_check_outlined),
-      ('Route', Icons.route_rounded),
-      ('Safety', Icons.sos_rounded),
-      ('Profile', Icons.person_outline_rounded),
-    ],
-  };
-  DemoChild get selectedChild =>
-      repo.children.firstWhere((c) => c.id == childId);
-  DemoTrip get activeTrip => repo.trips.firstWhere(
-    (t) => t.status == 'active',
-    orElse: () => repo.trips.firstWhere(
-      (t) => t.status == 'scheduled',
-      orElse: () => repo.trips.first,
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Row(
-        children: [
-          const GoVanLogo(
-            size: GoVanLogoSize.small,
-            brightness: Brightness.dark,
-          ),
-          const SizedBox(width: 10),
-          const Text('GoVan', style: TextStyle(fontWeight: FontWeight.w800)),
-        ],
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: _showNotifications,
-          icon: Badge(
-            isLabelVisible: repo.unreadNotificationCount > 0,
-            label: Text('${repo.unreadNotificationCount}'),
-            backgroundColor: GoVanColors.teal,
-            child: const Icon(Icons.notifications_none_rounded),
-          ),
+  Widget build(BuildContext context) {
+    final tabName = _tabs[_tab].$1;
+    return Scaffold(
+      backgroundColor: GoVanColors.canvas,
+      appBar: AppBar(
+        title: Row(
+          children: const [
+            GoVanLogo(size: GoVanLogoSize.small, brightness: Brightness.dark),
+            SizedBox(width: 10),
+            Text('GoVan', style: TextStyle(fontWeight: FontWeight.w800)),
+          ],
         ),
-        const SizedBox(width: 8),
-      ],
-    ),
-    body: SafeArea(
-      child: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: DemoBanner(),
-          ),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              child: _page(key: ValueKey('$roleName-$index')),
+        actions: [
+          IconButton(
+            onPressed: _showNotifications,
+            tooltip: 'Notifications',
+            icon: Badge(
+              isLabelVisible: _notifications.any((x) => x['read_at'] == null),
+              child: const Icon(Icons.notifications_none_rounded),
             ),
           ),
+          IconButton(
+            onPressed: _loading ? null : _load,
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            onPressed: _logout,
+            tooltip: 'Sign out',
+            icon: const Icon(Icons.logout_rounded),
+          ),
         ],
       ),
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: index,
-      onDestinationSelected: (value) => setState(() => index = value),
-      destinations: [
-        for (final item in nav)
-          NavigationDestination(icon: Icon(item.$2), label: item.$1),
-      ],
-    ),
-  );
-
-  Widget _page({required Key key}) {
-    if (widget.role == UserRole.student) {
-      return switch (index) {
-        0 => _studentHome(key),
-        1 => _bookingPage(key, guardian: false),
-        2 => _trackPage(key, guardian: false),
-        3 => _notifications(key),
-        _ => _profile(key),
-      };
-    }
-    if (widget.role == UserRole.guardian) {
-      return switch (index) {
-        0 => _guardianHome(key),
-        1 => _childrenPage(key),
-        2 => _bookingPage(key, guardian: true),
-        3 => _activityPage(key),
-        _ => _morePage(key),
-      };
-    }
-    return switch (index) {
-      0 => _driverHome(key),
-      1 => _attendancePage(key),
-      2 => _driverRoutePage(key),
-      3 => _safetyPage(key),
-      _ => _driverProfile(key),
-    };
-  }
-
-  Widget _scroll(Key key, List<Widget> children) => Center(
-    key: key,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 680),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 10, 18, 28),
-        children: children,
-      ),
-    ),
-  );
-  Widget _studentHome(Key key) {
-    final latestBooking = repo.bookings
-        .where((b) => b.studentId == 'stu-01')
-        .firstOrNull;
-    return _scroll(key, [
-      Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                      'Good morning, Ayesha',
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    )
-                    .animate()
-                    .fadeIn(duration: 380.ms)
-                    .slideX(begin: -0.04, end: 0, duration: 380.ms),
-                const SizedBox(height: 4),
-                const Text(
-                  'Your school ride at a glance.',
-                  style: TextStyle(color: GoVanColors.muted),
+      body: SafeArea(
+        child: _loading && _user == null
+            ? const Center(child: CircularProgressIndicator())
+            : RefreshIndicator(
+                onRefresh: _load,
+                child: ListView(
+                  key: PageStorageKey(_role + tabName),
+                  padding: const EdgeInsets.fromLTRB(18, 15, 18, 28),
+                  children: [
+                    if (_error != null) _errorCard(_error!),
+                    ..._page(),
+                  ],
                 ),
-              ],
-            ),
-          ),
-          StatusTag(
-            activeTrip.status == 'active' ? 'Live trip' : 'Ready',
-            tone: activeTrip.status == 'active'
-                ? GoVanColors.teal
-                : GoVanColors.navy,
-          ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      _tripCard(activeTrip)
-          .animate(delay: 90.ms)
-          .fadeIn(duration: 400.ms)
-          .slideY(begin: 0.06, end: 0, duration: 400.ms),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: FilledButton.tonalIcon(
-              onPressed: () => setState(() => index = 2),
-              icon: const Icon(Icons.map_outlined),
-              label: const Text('Track ride'),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: GoVanColors.red,
-                side: BorderSide(color: GoVanColors.red.withValues(alpha: .45)),
               ),
-              onPressed: _showSos,
-              icon: const Icon(Icons.sos_rounded),
-              label: const Text('Emergency assistance'),
-            ),
-          ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: [
+          for (final item in _tabs)
+            NavigationDestination(icon: Icon(item.$2), label: item.$1),
         ],
       ),
-      const SizedBox(height: 20),
-      const SectionTitle('Quick actions'),
-      const SizedBox(height: 10),
-      Row(
-        children: [
-          _quick(
-                'Request a ride',
-                Icons.add_road_rounded,
-                () => setState(() => index = 1),
-              )
-              .animate(delay: 180.ms)
-              .fadeIn(duration: 350.ms)
-              .slideY(begin: 0.08, end: 0, duration: 350.ms),
-          const SizedBox(width: 10),
-          _quick(
-                'Trip updates',
-                Icons.notifications_none_rounded,
-                () => setState(() => index = 3),
-              )
-              .animate(delay: 260.ms)
-              .fadeIn(duration: 350.ms)
-              .slideY(begin: 0.08, end: 0, duration: 350.ms),
-        ],
-      ),
-      const SizedBox(height: 20),
-      const SectionTitle('Next school trip'),
-      const SizedBox(height: 10),
-      const RouteTimelineCard(
-        title: 'Canal View • School Loop',
-        pickupLabel: 'Pickup 7:20 AM  ·  Canal View Gate',
-        dropoffLabel: 'Drop-off  ·  Crescent Main Gate',
-        badgeText: 'Morning',
-      ),
-      if (latestBooking != null) ...[
-        const SizedBox(height: 20),
-        SectionTitle(
-          'Booking status',
-          trailing: TextButton(
-            onPressed: () => setState(() => index = 1),
-            child: const Text('View all'),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _bookingCard(latestBooking),
-      ],
-    ]);
+    );
   }
 
-  Widget _guardianHome(Key key) {
-    final pendingCount = repo.bookings
-        .where((b) => b.status == BookingStatus.pending)
-        .length;
-    return _scroll(key, [
-      Text('Family overview', style: Theme.of(context).textTheme.headlineSmall)
-          .animate()
-          .fadeIn(duration: 380.ms)
-          .slideX(begin: -0.04, end: 0, duration: 380.ms),
-      const SizedBox(height: 4),
-      const Text(
-        'A simple view of the school day.',
-        style: TextStyle(color: GoVanColors.muted),
-      ),
-      const SizedBox(height: 12),
-      _childSelector(),
-      const SizedBox(height: 10),
-      _tripCard(activeTrip, child: selectedChild.name)
-          .animate(delay: 90.ms)
-          .fadeIn(duration: 400.ms)
-          .slideY(begin: 0.06, end: 0, duration: 400.ms),
-      const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: _metric(
-              'Linked students',
-              '${repo.children.length}',
-              Icons.family_restroom_rounded,
-              onTap: () => setState(() => index = 1),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _metric(
-              'Pending requests',
-              '$pendingCount',
-              Icons.schedule_rounded,
-              tone: pendingCount > 0 ? GoVanColors.amber : GoVanColors.teal,
-              onTap: () => setState(() => index = 2),
-            ),
-          ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      const SectionTitle('Pickup and drop-off'),
-      const SizedBox(height: 9),
-      RouteTimelineCard(
-        title: selectedChild.route,
-        pickupLabel: 'Pickup · ${selectedChild.pickup}',
-        dropoffLabel: 'Drop-off · ${selectedChild.dropoff}',
-        badgeText: selectedChild.status,
-      ),
-      const SizedBox(height: 16),
-      SizedBox(
-        width: double.infinity,
-        child: FilledButton.icon(
-          onPressed: _showGuardianTracking,
-          icon: const Icon(Icons.location_on_outlined),
-          label: const Text('Track selected child'),
-        ),
-      ),
-      const SizedBox(height: 10),
-      Row(
-        children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: () => setState(() => index = 2),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Request transport for a child'),
-            ),
-          ),
-          const SizedBox(width: 10),
-          IconButton.filledTonal(
-            tooltip: 'Emergency support',
-            onPressed: _showSos,
-            style: IconButton.styleFrom(
-              backgroundColor: GoVanColors.errorSurface,
-              foregroundColor: GoVanColors.red,
-              minimumSize: const Size(52, 52),
-            ),
-            icon: const Icon(Icons.sos_rounded),
-          ),
-        ],
-      ),
-    ]);
+  List<Widget> _page() {
+    final last = _tabs.length - 1;
+    if (_tab == last) return _profilePage();
+    if (_student && _tab == _tabs.length - 2) {
+      return _notificationsPage();
+    }
+    if (_student) {
+      if (_tab == 1) return _routesPage();
+      if (_tab == 2)
+        return _listPage(
+          'Assigned trips',
+          _activeTrips,
+          _tripTitle,
+          _tripDetail,
+        );
+      return _homePage(
+        'My bookings',
+        _bookings,
+        'No bookings yet',
+        'Approved booking information will appear here.',
+        'My trips',
+        _activeTrips,
+      );
+    }
+    if (_guardian) {
+      if (_tab == 1) return _guardianRoutesPage();
+      if (_tab == 2) return _guardianChildrenPage();
+      if (_tab == 3) return _guardianBookingsPage();
+      return _guardianHomePage();
+    }
+    if (_tab == 1)
+      return _listPage(
+        'Passenger assignments',
+        _assignments,
+        (x) => x['student_name']?.toString() ?? 'Passenger',
+        (x) =>
+            (x['boarding_stop_name'] ?? 'Pickup not set').toString() +
+            ' to ' +
+            (x['dropoff_stop_name'] ?? 'Drop-off not set').toString(),
+      );
+    if (_tab == 2)
+      return _listPage(
+        'Assigned trips',
+        _trips,
+        _tripTitle,
+        _tripDetail,
+        driverActions: true,
+      );
+    if (_tab == 3) return _safetyPage();
+    return _homePage(
+      'Upcoming trips',
+      _trips.where((x) => x['status'] != 'completed').toList(),
+      'No assigned trips',
+      'Trips assigned by your organization will appear here.',
+      'Passenger assignments',
+      _assignments,
+    );
   }
 
-  Widget _childSelector() => SurfaceCard(
-    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-    child: DropdownButtonFormField<String>(
-      initialValue: childId,
-      decoration: const InputDecoration(
-        labelText: 'Selected student',
-        prefixIcon: Icon(Icons.person_outline),
-        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+  List<Widget> _homePage(
+    String firstTitle,
+    List<_Row> first,
+    String emptyTitle,
+    String emptyText,
+    String secondTitle,
+    List<_Row> second,
+  ) => [
+    Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Text(
+        'Hello, ' + (_user?['name']?.toString() ?? ''),
+        style: const TextStyle(
+          fontSize: 24,
+          fontWeight: FontWeight.w800,
+          color: GoVanColors.navy,
+        ),
       ),
-      items: [
-        for (final c in repo.children)
-          DropdownMenuItem(value: c.id, child: Text('${c.name} · ${c.grade}')),
-      ],
-      onChanged: (v) => setState(() => childId = v ?? childId),
     ),
-  );
-  Widget _tripCard(DemoTrip trip, {String? child}) {
-    final isActive = trip.status == 'active';
-    return GoVanHeroCard(
-      padding: const EdgeInsets.all(16),
+    _metric(firstTitle, first.length),
+    _metric(secondTitle, second.length),
+    _section(firstTitle),
+    if (first.isEmpty)
+      _empty(emptyTitle, emptyText)
+    else
+      ...first
+          .take(5)
+          .map((x) => _record(x, _recordTitle(x), _recordDetail(x))),
+    _section(secondTitle),
+    if (second.isEmpty)
+      _empty(
+        'No records yet',
+        'New information from your organization will appear here.',
+      )
+    else
+      ...second
+          .take(5)
+          .map((x) => _record(x, _recordTitle(x), _recordDetail(x))),
+  ];
+
+  List<Widget> _guardianHomePage() => [
+    _guardianWelcomeCard(),
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        Expanded(
+          child: _parentMetric(
+            'Children',
+            _children.length,
+            Icons.family_restroom_rounded,
+            GoVanColors.teal,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _parentMetric(
+            'Active trips',
+            _activeTrips.length,
+            Icons.directions_bus_rounded,
+            GoVanColors.sky,
+          ),
+        ),
+      ],
+    ),
+    _section('Your children'),
+    if (_children.isEmpty)
+      _empty(
+        'No children linked yet',
+        'Contact your organization admin to connect your child to your account.',
+      )
+    else
+      ..._children.map(_guardianChildCard),
+    Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _section('Live journeys'),
+        if (_activeTrips.isNotEmpty)
+          TextButton(
+            onPressed: () => setState(() => _tab = 3),
+            child: const Text('Bookings'),
+          ),
+      ],
+    ),
+    if (_activeTrips.isEmpty)
+      _empty(
+        'No active journeys',
+        'When a linked child has an assigned trip in progress, live updates will appear here.',
+      )
+    else
+      ..._activeTrips.map(_guardianLiveTripCard),
+    _section('Recent booking requests'),
+    if (_bookings.isEmpty)
+      _empty(
+        'No requests yet',
+        'Find a route to request transport for a linked child.',
+      )
+    else
+      ..._bookings.take(3).map(_guardianBookingCard),
+    const SizedBox(height: 10),
+    FilledButton.icon(
+      onPressed: () => setState(() => _tab = 1),
+      icon: const Icon(Icons.search_rounded),
+      label: const Text('Find a route'),
+    ),
+  ];
+
+  Widget _guardianWelcomeCard() {
+    final firstName = (_user?['name']?.toString() ?? '')
+        .trim()
+        .split(' ')
+        .first;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [GoVanColors.navy, Color(0xFF087E8B), GoVanColors.teal],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: GoVanColors.teal.withValues(alpha: .22),
+            blurRadius: 20,
+            offset: const Offset(0, 9),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 44,
+                height: 44,
                 decoration: BoxDecoration(
-                  color: GoVanColors.white.withValues(alpha: .16),
-                  borderRadius: BorderRadius.circular(12),
+                  color: Colors.white.withValues(alpha: .16),
+                  borderRadius: BorderRadius.circular(15),
                 ),
-                child: const Icon(
-                  Icons.directions_bus_filled_rounded,
-                  color: GoVanColors.white,
-                  size: 20,
-                ),
+                child: const Icon(Icons.shield_rounded, color: Colors.white),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      trip.route,
-                      style: const TextStyle(
-                        color: GoVanColors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (child != null)
-                      Text(
-                        'For $child',
-                        style: TextStyle(
-                          color: GoVanColors.white.withValues(alpha: .78),
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+                  horizontal: 11,
+                  vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: isActive
-                      ? GoVanColors.teal.withValues(alpha: .28)
-                      : GoVanColors.white.withValues(alpha: .16),
-                  borderRadius: BorderRadius.circular(50),
-                  border: Border.all(
-                    color: GoVanColors.white.withValues(alpha: .25),
-                  ),
+                  color: Colors.white.withValues(alpha: .16),
+                  borderRadius: BorderRadius.circular(30),
                 ),
                 child: Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (isActive) ...[
-                      const PulsingStatusDot(color: GoVanColors.sky, size: 7),
-                      const SizedBox(width: 5),
-                    ],
+                    const Icon(
+                      Icons.lock_outline_rounded,
+                      color: Colors.white,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 5),
                     Text(
-                      isActive ? 'On route' : 'Scheduled',
+                      _children.isEmpty ? 'Account ready' : 'Family connected',
                       style: const TextStyle(
-                        color: GoVanColors.white,
+                        color: Colors.white,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                       ),
@@ -466,1406 +508,81 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _heroMetric(
-                  'PICKUP',
-                  child == null
-                      ? '7:20 AM'
-                      : '7:20 AM · ${selectedChild.pickup}',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: _heroMetric('ETA', trip.eta)),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: GoVanColors.white.withValues(alpha: .10),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.near_me_rounded,
-                  color: GoVanColors.sky,
-                  size: 16,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Next stop · ${trip.nextStop ?? 'Route complete'}',
-                    style: const TextStyle(
-                      color: GoVanColors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Icon(
-                Icons.directions_car_filled_outlined,
-                color: GoVanColors.white.withValues(alpha: .78),
-                size: 16,
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  '${trip.vehicle} · ${trip.plate}',
-                  style: TextStyle(
-                    color: GoVanColors.white.withValues(alpha: .92),
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-              Text(
-                trip.driver,
-                style: TextStyle(
-                  color: GoVanColors.white.withValues(alpha: .78),
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _heroMetric(String label, String value) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    decoration: BoxDecoration(
-      color: GoVanColors.white.withValues(alpha: .10),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            color: GoVanColors.white.withValues(alpha: .72),
-            fontWeight: FontWeight.w800,
-            letterSpacing: .7,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: GoVanColors.white,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _metric(
-    String title,
-    String value,
-    IconData icon, {
-    Color tone = GoVanColors.teal,
-    VoidCallback? onTap,
-  }) => TactileCard(
-    onTap: onTap,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: tone.withValues(alpha: .12),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, color: tone, size: 20),
-        ),
-        const SizedBox(height: 12),
-        Text(value, style: Theme.of(context).textTheme.headlineSmall),
-        Text(
-          title,
-          style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-        ),
-      ],
-    ),
-  );
-  Widget _detailCard(
-    String title,
-    String line1,
-    String line2,
-    IconData icon,
-  ) => SurfaceCard(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAF4F5),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Icon(icon, color: GoVanColors.teal),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 6),
-              Text(
-                line1,
-                style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-              ),
-              Text(
-                line2,
-                style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget _quick(String text, IconData icon, VoidCallback onTap) => Expanded(
-    child: TactileCard(
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: GoVanColors.tealSurface,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: GoVanColors.teal, size: 20),
-          ),
-          const SizedBox(height: 12),
-          Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
-        ],
-      ),
-    ),
-  );
-
-  Widget _bookingPage(Key key, {required bool guardian}) => _scroll(key, [
-    Text(
-      guardian ? 'Bookings for your family' : 'Find a school ride',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    const SizedBox(height: 5),
-    Text(
-      guardian
-          ? 'Choose a linked student and submit a request.'
-          : 'Requests stay pending until an authorized fleet manager reviews them.',
-      style: const TextStyle(color: GoVanColors.muted),
-    ),
-    if (!guardian) ...[const SizedBox(height: 15), _routeList(guardian: false)],
-    if (guardian) ...[
-      const SizedBox(height: 14),
-      _childSelector(),
-      const SizedBox(height: 12),
-      _routeList(guardian: true),
-    ],
-    const SizedBox(height: 21),
-    SectionTitle(
-      'Request history',
-      trailing: Text(
-        '${repo.bookings.length} total',
-        style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-      ),
-    ),
-    const SizedBox(height: 10),
-    ...repo.bookings
-        .where((b) => !guardian || b.studentId == childId)
-        .map(_bookingCard),
-  ]);
-  Widget _routeList({required bool guardian}) => Column(
-    children: [
-      for (final route in repo.routes)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: SurfaceCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        route.name,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    StatusTag(
-                      '${repo.availableSeats(route, repo.dateKey(DateTime.now().add(const Duration(days: 1))))} left',
-                      tone: GoVanColors.blue,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  '${route.from} → ${route.to}',
-                  style: const TextStyle(
-                    color: GoVanColors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 9,
-                  children: [
-                    Text(
-                      'Pickup ${route.departure}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    Text(
-                      'Drop-off ${route.arrival}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: GoVanColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: _hasConfirmedBooking(route, guardian: guardian)
-                      ? const StatusTag('Already booked')
-                      : TextButton.icon(
-                          onPressed: () =>
-                              _requestBooking(route, guardian: guardian),
-                          icon: const Icon(Icons.add_circle_outline),
-                          label: const Text('Request ride'),
-                        ),
-                ),
-              ],
-            ),
-          ),
-        ),
-    ],
-  );
-  bool _hasConfirmedBooking(DemoRoute route, {required bool guardian}) =>
-      repo.bookings.any(
-        (booking) =>
-            booking.studentId == (guardian ? childId : 'stu-01') &&
-            booking.route == route.name &&
-            booking.status == BookingStatus.confirmed,
-      );
-  Widget _bookingCard(DemoBooking booking) => Padding(
-    padding: const EdgeInsets.only(bottom: 9),
-    child: SurfaceCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  booking.route,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              StatusTag(
-                _statusLabel(booking.status),
-                tone: _statusColor(booking.status),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 18),
           Text(
-            '${booking.serviceDate} · ${booking.pickup} → ${booking.dropoff}',
-            style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
+            'Good ${_greetingTime()}, ${firstName.isEmpty ? 'Parent' : firstName}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          if (booking.rejectionReason != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              booking.rejectionReason!,
-              style: const TextStyle(color: GoVanColors.red, fontSize: 12),
-            ),
-          ],
-          if (booking.status == BookingStatus.pending ||
-              booking.status == BookingStatus.confirmed) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => setState(() => repo.cancel(booking)),
-                child: Text(
-                  booking.status == BookingStatus.confirmed
-                      ? 'Cancel booking'
-                      : 'Cancel request',
-                ),
+          const SizedBox(height: 5),
+          const Text(
+            'Your family’s rides, together in one place.',
+            style: TextStyle(color: Color(0xFFE5FFFF), height: 1.35),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: GoVanColors.navy,
               ),
+              onPressed: () => setState(() => _tab = 1),
+              icon: const Icon(Icons.route_rounded),
+              label: const Text('Explore routes'),
             ),
-          ],
+          ),
         ],
-      ),
-    ),
-  );
-  String _statusLabel(BookingStatus s) => switch (s) {
-    BookingStatus.pending => 'Pending',
-    BookingStatus.confirmed => 'Confirmed',
-    BookingStatus.rejected => 'Rejected',
-    BookingStatus.cancelled => 'Cancelled',
-    BookingStatus.completed => 'Completed',
-  };
-  Color _statusColor(BookingStatus s) => switch (s) {
-    BookingStatus.pending => GoVanColors.amber,
-    BookingStatus.confirmed => GoVanColors.teal,
-    BookingStatus.rejected => GoVanColors.red,
-    BookingStatus.cancelled => GoVanColors.muted,
-    BookingStatus.completed => GoVanColors.blue,
-  };
-  Future<void> _requestBooking(
-    DemoRoute route, {
-    required bool guardian,
-  }) async {
-    String date = repo.dateKey(DateTime.now().add(const Duration(days: 1)));
-    String pickup = route.stops.first;
-    String dropoff = route.stops.last;
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            20 + MediaQuery.viewInsetsOf(ctx).bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Request a ride', style: Theme.of(ctx).textTheme.titleLarge),
-              const SizedBox(height: 6),
-              Text(
-                'Local demo request for ${guardian ? selectedChild.name : 'Ayesha Khan'} · ${route.name}',
-                style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-              ),
-              const SizedBox(height: 17),
-              TextFormField(
-                key: ValueKey(date),
-                initialValue: date,
-                readOnly: true,
-                decoration: const InputDecoration(
-                  labelText: 'Service date',
-                  prefixIcon: Icon(Icons.calendar_today_outlined),
-                ),
-                onTap: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: DateTime.now().add(const Duration(days: 1)),
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime.now().add(const Duration(days: 180)),
-                  );
-                  if (picked != null) {
-                    setSheet(() => date = repo.dateKey(picked));
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: pickup,
-                decoration: const InputDecoration(labelText: 'Pickup stop'),
-                items: [
-                  for (final s in route.stops)
-                    DropdownMenuItem(value: s, child: Text(s)),
-                ],
-                onChanged: (v) => setSheet(() => pickup = v ?? pickup),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: dropoff,
-                decoration: const InputDecoration(labelText: 'Drop-off stop'),
-                items: [
-                  for (final s in route.stops.skip(
-                    route.stops.indexOf(pickup) + 1,
-                  ))
-                    DropdownMenuItem(value: s, child: Text(s)),
-                ],
-                onChanged: (v) => setSheet(() => dropoff = v ?? dropoff),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'Seats available for $date: ${repo.availableSeats(route, date)}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: repo.availableSeats(route, date) == 0
-                      ? null
-                      : () => Navigator.pop(ctx, true),
-                  child: Text(
-                    repo.availableSeats(route, date) == 0
-                        ? 'Route full for this date'
-                        : 'Submit request · pending review',
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
-    if (result == true && mounted) {
-      try {
-        setState(
-          () => repo.request(
-            studentId: guardian ? childId : 'stu-01',
-            route: route,
-            date: date,
-            pickup: pickup,
-            dropoff: dropoff,
-          ),
-        );
-        showDemoMessage(
-          context,
-          'Request submitted locally as Pending. No service was contacted.',
-        );
-      } on StateError catch (error) {
-        showDemoMessage(context, error.message.toString());
-      }
-    }
   }
 
-  Widget _trackPage(Key key, {required bool guardian}) => _scroll(key, [
-    Text(
-      guardian ? 'Child trip tracking' : 'Trip tracking',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    const SizedBox(height: 5),
-    const Text(
-      'A simulated location preview for interface demonstration.',
-      style: TextStyle(color: GoVanColors.muted),
-    ),
-    if (guardian) ...[const SizedBox(height: 14), _childSelector()],
-    const SizedBox(height: 14),
-    _mapMock(activeTrip),
-    const SizedBox(height: 13),
-    _tripCard(activeTrip, child: guardian ? selectedChild.name : null),
-    const SizedBox(height: 14),
-    SectionTitle(
-      'Route stops',
-      trailing: Text(
-        '${activeTrip.progress}/${activeTrip.stops.length} reached',
-        style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
-      ),
-    ),
-    const SizedBox(height: 10),
-    for (var i = 0; i < activeTrip.stops.length; i++)
-      _listRow(
-        i < activeTrip.progress
-            ? Icons.check_circle
-            : i == activeTrip.progress
-            ? Icons.location_on
-            : Icons.radio_button_unchecked,
-        i == activeTrip.progress ? 'Next stop' : 'Stop ${i + 1}',
-        activeTrip.stops[i],
-      ),
-    const SizedBox(height: 12),
-    const SurfaceCard(
-      child: Row(
-        children: [
-          Icon(Icons.info_outline, color: GoVanColors.blue),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Location and ETA shown here are sample data. Live GPS is not connected.',
-              style: TextStyle(fontSize: 12, color: GoVanColors.muted),
-            ),
-          ),
-        ],
-      ),
-    ),
-  ]);
-  Widget _mapMock(DemoTrip trip) => Container(
-    height: 224,
-    decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFFEAF3F7), Color(0xFFDDEBF2)],
-      ),
-      borderRadius: BorderRadius.circular(22),
-      border: Border.all(color: GoVanColors.line),
-    ),
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(22),
-      child: Stack(
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _MapPainter())),
-          Positioned(
-            left: 16,
-            bottom: 44,
-            child: _mapPoint('Pickup', GoVanColors.teal),
-          ),
-          Positioned(
-            left: 12,
-            top: 12,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: GoVanColors.navy,
-                borderRadius: BorderRadius.circular(50),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (trip.status == 'active') ...[
-                    const PulsingStatusDot(color: GoVanColors.sky, size: 6),
-                    const SizedBox(width: 6),
-                  ],
-                  Text(
-                    trip.nextStop == null
-                        ? 'Route complete'
-                        : 'Next · ${trip.nextStop}',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: GoVanColors.white,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            right: 22,
-            top: 28,
-            child: _mapPoint('School', GoVanColors.navy),
-          ),
-          Align(
-            alignment: const Alignment(0.0, -0.05),
-            child: Container(
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: GoVanColors.white,
-                shape: BoxShape.circle,
-                border: Border.all(color: GoVanColors.teal, width: 2),
-                boxShadow: [
-                  BoxShadow(
-                    color: GoVanColors.navy.withValues(alpha: .16),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.directions_bus_filled_rounded,
-                color: GoVanColors.navy,
-                size: 22,
-              ),
-            ),
-          ),
-          const Positioned(
-            left: 12,
-            bottom: 10,
-            child: StatusTag('SIMULATED ROUTE', tone: GoVanColors.blue),
-          ),
-        ],
-      ),
-    ),
-  );
-  Widget _mapPoint(String label, Color color) => Column(
-    children: [
-      Icon(Icons.location_on, color: color, size: 28),
+  String _greetingTime() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'morning';
+    if (hour < 17) return 'afternoon';
+    return 'evening';
+  }
+
+  Widget _parentMetric(String title, int value, IconData icon, Color color) =>
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(19),
+          border: Border.all(color: GoVanColors.line),
         ),
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
-        ),
-      ),
-    ],
-  );
-  Widget _notifications(Key key) => _scroll(key, [
-    Text('Updates', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 8),
-    if (repo.notifications.isEmpty)
-      const _EmptyState(
-        title: 'You’re all caught up',
-        detail: 'New trip and booking updates appear here.',
-      )
-    else
-      ...repo.notifications.map(
-        (notification) => _notificationCard(
-          notification,
-          onTap: notification.isRead
-              ? null
-              : () => setState(() => repo.markNotificationRead(notification)),
-        ),
-      ),
-  ]);
-  Widget _notificationCard(
-    DemoNotification notification, {
-    VoidCallback? onTap,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 9),
-    child: SurfaceCard(
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        leading: Icon(
-          notification.isRead
-              ? Icons.notifications_none_rounded
-              : Icons.notifications_active_rounded,
-          color: notification.isRead ? GoVanColors.muted : GoVanColors.teal,
-        ),
-        title: Text(
-          notification.title,
-          style: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-        subtitle: Text(
-          '${notification.message}\n${notification.createdAt.toLocal()}',
-        ),
-        isThreeLine: true,
-        trailing: notification.isRead
-            ? const Icon(Icons.check, color: GoVanColors.muted)
-            : const StatusTag('Unread', tone: GoVanColors.blue),
-        onTap: notification.isRead ? null : onTap,
-      ),
-    ),
-  );
-  Widget _childrenPage(Key key) => _scroll(key, [
-    Text('Linked students', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 5),
-    const Text(
-      'Switch profiles to view each child’s trip and requests.',
-      style: TextStyle(color: GoVanColors.muted),
-    ),
-    const SizedBox(height: 15),
-    for (final child in repo.children)
-      Padding(
-        padding: const EdgeInsets.only(bottom: 11),
-        child: SurfaceCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: const Color(0xFFEAF4F5),
-                    child: Text(
-                      child.name[0],
-                      style: const TextStyle(
-                        color: GoVanColors.navy,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          child.name,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        Text(
-                          '${child.grade} · ${child.school}',
-                          style: const TextStyle(
-                            color: GoVanColors.muted,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (child.id == childId)
-                    const StatusTag('Selected')
-                  else
-                    TextButton(
-                      onPressed: () => setState(() => childId = child.id),
-                      child: const Text('View'),
-                    ),
-                ],
-              ),
-              const Divider(height: 22),
-              _listRow(
-                Icons.route_rounded,
-                child.route,
-                '${child.pickup} → ${child.dropoff}',
-              ),
-            ],
-          ),
-        ),
-      ),
-  ]);
-  Widget _activityPage(Key key) => _scroll(key, [
-    Text(
-      'Trip & attendance history',
-      style: Theme.of(context).textTheme.headlineSmall,
-    ),
-    const SizedBox(height: 12),
-    for (final item in repo.activity)
-      _listRow(Icons.check_circle_outline, item.split('•').first.trim(), item),
-  ]);
-  Widget _morePage(Key key) => _scroll(key, [
-    Text('Family tools', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 12),
-    _menuRow(
-      Icons.notifications_none,
-      'Notifications',
-      '${repo.unreadNotificationCount} unread',
-      _showNotifications,
-    ),
-    _menuRow(
-      Icons.sos_rounded,
-      'Emergency support',
-      'Open demo SOS options',
-      () => _showSos(),
-    ),
-    _menuRow(
-      Icons.support_agent,
-      'Contact support',
-      'Support channels',
-      () => _support(),
-    ),
-    _menuRow(
-      Icons.person_outline,
-      'Profile & settings',
-      'Demo account preferences',
-      () => _profilePage(),
-    ),
-  ]);
-  Widget _profile(Key key) => _scroll(key, [
-    Text('My profile', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 12),
-    _profileCard('Ayesha Khan', 'Student · Crescent Model School'),
-    _menuRow(
-      Icons.support_agent,
-      'Help & support',
-      'Contact the transport team',
-      () => _support(),
-    ),
-    _menuRow(
-      Icons.settings_outlined,
-      'Account settings',
-      'Local demo preferences',
-      () => _profilePage(),
-    ),
-    _logout(),
-  ]);
-  Widget _driverProfile(Key key) => _scroll(key, [
-    Text('Driver profile', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 12),
-    _profileCard(repo.driverProfile.name, 'Driver · Demo fleet'),
-    _detailCard(
-      'Vehicle assignment',
-      '${activeTrip.vehicle} · ${activeTrip.plate}',
-      '${activeTrip.route} · Sample assignment',
-      Icons.directions_bus_filled,
-    ),
-    const SizedBox(height: 12),
-    SurfaceCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Driver details',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            initialValue: _driverPhone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(labelText: 'Phone number'),
-            onChanged: (value) => _driverPhone = value,
-          ),
-          const SizedBox(height: 10),
-          TextFormField(
-            initialValue: _driverLicenseNumber,
-            decoration: const InputDecoration(labelText: 'License number'),
-            onChanged: (value) => _driverLicenseNumber = value,
-          ),
-          const SizedBox(height: 10),
-          TextFormField(
-            initialValue: _driverLicenseExpiry,
-            decoration: const InputDecoration(
-              labelText: 'License expiry (YYYY-MM-DD)',
-            ),
-            onChanged: (value) => _driverLicenseExpiry = value,
-          ),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: () {
-              setState(
-                () => repo.saveDriverProfile(
-                  phone: _driverPhone.trim(),
-                  licenseNumber: _driverLicenseNumber.trim(),
-                  licenseExpiry: _driverLicenseExpiry.trim(),
-                ),
-              );
-              showDemoMessage(
-                context,
-                'Driver profile saved locally for this demo.',
-              );
-            },
-            child: const Text('Save profile'),
-          ),
-        ],
-      ),
-    ),
-    const SizedBox(height: 10),
-    _menuRow(
-      Icons.my_location,
-      'Location sharing',
-      _positionSubscription == null
-          ? 'Start device GPS; coordinates stay on this device'
-          : 'GPS active · local only',
-      _toggleLocationSharing,
-    ),
-    _menuRow(
-      Icons.support_agent,
-      'Help & support',
-      'Contact operations support',
-      () => _support(),
-    ),
-    _logout(),
-  ]);
-  Widget _driverHome(Key key) => _scroll(key, [
-    Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                    'Good morning, ${repo.driverProfile.name}',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  )
-                  .animate()
-                  .fadeIn(duration: 380.ms)
-                  .slideX(begin: -0.04, end: 0, duration: 380.ms),
-              const SizedBox(height: 5),
-              const Text(
-                'Your assigned trips for today.',
-                style: TextStyle(color: GoVanColors.muted),
-              ),
-            ],
-          ),
-        ),
-        StatusTag(
-          activeTrip.status == 'active' ? 'On duty' : 'Ready',
-          tone: activeTrip.status == 'active'
-              ? GoVanColors.teal
-              : GoVanColors.navy,
-        ),
-      ],
-    ),
-    const SizedBox(height: 16),
-    _driverTripCard(activeTrip, featured: true)
-        .animate(delay: 90.ms)
-        .fadeIn(duration: 400.ms)
-        .slideY(begin: 0.06, end: 0, duration: 400.ms),
-    const SizedBox(height: 14),
-    for (final trip in repo.trips.where((t) => t.id != activeTrip.id))
-      Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: _driverTripCard(trip),
-      ),
-  ]);
-  Widget _driverTripCard(DemoTrip trip, {bool featured = false}) {
-    final ratio = trip.stops.isEmpty
-        ? 0.0
-        : (trip.progress / trip.stops.length).clamp(0.0, 1.0);
-    final isActive = trip.status == 'active';
-    return SurfaceCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (featured)
+        child: Row(
+          children: [
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              decoration: const BoxDecoration(
-                gradient: GoVanColors.brandGradient,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: .11),
+                borderRadius: BorderRadius.circular(14),
               ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.directions_bus_filled_rounded,
-                    color: GoVanColors.sky,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      trip.route,
-                      style: const TextStyle(
-                        color: GoVanColors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: GoVanColors.white.withValues(alpha: .16),
-                      borderRadius: BorderRadius.circular(50),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (isActive) ...[
-                          const PulsingStatusDot(
-                            color: GoVanColors.sky,
-                            size: 6,
-                          ),
-                          const SizedBox(width: 5),
-                        ],
-                        Text(
-                          trip.status,
-                          style: const TextStyle(
-                            color: GoVanColors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              child: Icon(icon, color: color),
             ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!featured) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          trip.route,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      StatusTag(
-                        trip.status,
-                        tone: isActive ? GoVanColors.teal : GoVanColors.blue,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                ],
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.schedule_rounded,
-                      size: 14,
-                      color: GoVanColors.muted,
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        '${trip.time} · ${trip.vehicle} · ${trip.plate}',
-                        style: const TextStyle(
-                          color: GoVanColors.muted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0, end: ratio),
-                  duration: const Duration(milliseconds: 350),
-                  curve: Curves.easeOutCubic,
-                  builder: (context, val, _) => LinearProgressIndicator(
-                    value: val,
-                    backgroundColor: GoVanColors.line,
-                    color: GoVanColors.teal,
-                    minHeight: 7,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${trip.passengers.length} students · ${trip.progress}/${trip.stops.length} route stops complete',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      '${(ratio * 100).round()}%',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: GoVanColors.teal,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (trip.status == 'scheduled')
-                      FilledButton.icon(
-                        onPressed: repo.canStartTrip(trip)
-                            ? () => setState(() => repo.startTrip(trip))
-                            : null,
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Start trip'),
-                      ),
-                    if (trip.status == 'active') ...[
-                      OutlinedButton.icon(
-                        onPressed: trip.nextStop == null
-                            ? null
-                            : () => setState(() => repo.advanceTrip(trip)),
-                        icon: const Icon(Icons.skip_next_rounded),
-                        label: const Text('Next stop'),
-                      ),
-                      FilledButton.tonal(
-                        onPressed: () =>
-                            setState(() => repo.completeTrip(trip)),
-                        child: const Text('Complete trip'),
-                      ),
-                    ],
-                    TextButton.icon(
-                      onPressed: () => setState(() => index = 1),
-                      icon: const Icon(Icons.people_outline_rounded),
-                      label: const Text('Manifest'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _attendancePage(Key key) {
-    final pickedUp = activeTrip.passengers
-        .where((p) => p.attendance == 'Picked up')
-        .length;
-    final waiting = activeTrip.passengers
-        .where((p) => p.attendance == 'Waiting')
-        .length;
-    final absent = activeTrip.passengers
-        .where((p) => p.attendance == 'Absent')
-        .length;
-
-    return _scroll(key, [
-      Text(
-        'Passenger attendance',
-        style: Theme.of(context).textTheme.headlineSmall,
-      ),
-      const SizedBox(height: 5),
-      Text(
-        '${activeTrip.route} · ${activeTrip.time}',
-        style: const TextStyle(color: GoVanColors.muted),
-      ),
-      const SizedBox(height: 14),
-      SurfaceCard(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: _attendanceStat('Picked up', pickedUp, GoVanColors.teal),
-            ),
-            Container(width: 1, height: 28, color: GoVanColors.line),
-            Expanded(
-              child: _attendanceStat('Waiting', waiting, GoVanColors.amber),
-            ),
-            Container(width: 1, height: 28, color: GoVanColors.line),
-            Expanded(child: _attendanceStat('Absent', absent, GoVanColors.red)),
-          ],
-        ),
-      ),
-      const SizedBox(height: 14),
-      for (final p in activeTrip.passengers)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: SurfaceCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: GoVanColors.tealSurface,
-                      child: Text(
-                        p.name[0],
-                        style: const TextStyle(
-                          color: GoVanColors.navy,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        p.name,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ),
-                    StatusTag(
-                      p.attendance,
-                      tone: p.attendance == 'Picked up'
-                          ? GoVanColors.teal
-                          : p.attendance == 'Absent'
-                          ? GoVanColors.red
-                          : GoVanColors.amber,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Pickup ${p.pickup} · Drop-off ${p.dropoff}',
-                  style: const TextStyle(
-                    color: GoVanColors.muted,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.attendance == 'Picked up'
-                            ? GoVanColors.tealSurface
-                            : GoVanColors.canvas,
-                        foregroundColor: p.attendance == 'Picked up'
-                            ? GoVanColors.teal
-                            : GoVanColors.ink,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                      ),
-                      onPressed: () =>
-                          setState(() => repo.recordAttendance(p, 'Picked up')),
-                      icon: const Icon(Icons.check_circle_outline, size: 16),
-                      label: const Text('Picked up'),
-                    ),
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.attendance == 'Absent'
-                            ? GoVanColors.errorSurface
-                            : GoVanColors.canvas,
-                        foregroundColor: p.attendance == 'Absent'
-                            ? GoVanColors.red
-                            : GoVanColors.muted,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                      ),
-                      onPressed: () =>
-                          setState(() => repo.recordAttendance(p, 'Absent')),
-                      icon: const Icon(Icons.cancel_outlined, size: 16),
-                      label: const Text('Absent'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-    ]);
-  }
-
-  Widget _attendanceStat(String label, int count, Color tone) => Column(
-    children: [
-      Text(
-        '$count',
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
-          color: tone,
-        ),
-      ),
-      const SizedBox(height: 2),
-      Text(
-        label,
-        style: const TextStyle(
-          fontSize: 11,
-          color: GoVanColors.muted,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    ],
-  );
-  Widget _driverRoutePage(Key key) => _scroll(key, [
-    Text('Route & stops', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 6),
-    const Text(
-      'Mark each stop as you complete it. This is local demo progress.',
-      style: TextStyle(color: GoVanColors.muted),
-    ),
-    const SizedBox(height: 14),
-    _mapMock(activeTrip),
-    const SizedBox(height: 14),
-    for (var i = 0; i < activeTrip.stops.length; i++)
-      _listRow(
-        i < activeTrip.progress
-            ? Icons.check_circle
-            : i == activeTrip.progress
-            ? Icons.location_on
-            : Icons.radio_button_unchecked,
-        'Stop ${i + 1}',
-        activeTrip.stops[i],
-      ),
-    const SizedBox(height: 12),
-    FilledButton.icon(
-      onPressed: () => setState(() => repo.advanceTrip(activeTrip)),
-      icon: const Icon(Icons.near_me_outlined),
-      label: const Text('Mark next route stop'),
-    ),
-  ]);
-  Widget _safetyPage(Key key) => _scroll(key, [
-    Text('Safety & support', style: Theme.of(context).textTheme.headlineSmall),
-    const SizedBox(height: 8),
-    SurfaceCard(
-      child: Row(
-        children: [
-          const Icon(Icons.location_searching, color: GoVanColors.blue),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              _lastPosition == null
-                  ? _locationStatus
-                  : 'GPS fix · ${_lastPosition!.latitude.toStringAsFixed(5)}, ${_lastPosition!.longitude.toStringAsFixed(5)} · ${_lastPosition!.timestamp.toLocal()}',
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    ),
-    const SizedBox(height: 12),
-    FilledButton.tonalIcon(
-      onPressed: _toggleLocationSharing,
-      icon: Icon(
-        _positionSubscription == null
-            ? Icons.my_location
-            : Icons.location_disabled_outlined,
-      ),
-      label: Text(
-        _positionSubscription == null
-            ? 'Start local GPS sharing'
-            : 'Stop GPS sharing',
-      ),
-    ),
-    const SizedBox(height: 12),
-    FilledButton.icon(
-      style: FilledButton.styleFrom(backgroundColor: GoVanColors.red),
-      onPressed: _showSos,
-      icon: const Icon(Icons.sos_rounded),
-      label: const Text('Open emergency options'),
-    ),
-    const SizedBox(height: 12),
-    _menuRow(
-      Icons.report_gmailerrorred_outlined,
-      'Report an incident',
-      'Save a local demo incident note',
-      () => _incident(),
-    ),
-    _menuRow(
-      Icons.support_agent,
-      'Operations support',
-      'Support contact details',
-      () => _support(),
-    ),
-  ]);
-  Widget _profileCard(String name, String subtitle) => SurfaceCard(
-    child: Row(
-      children: [
-        const CircleAvatar(
-          radius: 25,
-          backgroundColor: Color(0xFFEAF4F5),
-          child: Icon(Icons.person, color: GoVanColors.navy),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(name, style: Theme.of(context).textTheme.titleMedium),
-              Text(
-                subtitle,
-                style: const TextStyle(fontSize: 12, color: GoVanColors.muted),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget _menuRow(
-    IconData icon,
-    String title,
-    String subtitle,
-    VoidCallback action,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 9),
-    child: InkWell(
-      onTap: action,
-      child: SurfaceCard(
-        child: Row(
-          children: [
-            Icon(icon, color: GoVanColors.teal),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    '$value',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: GoVanColors.navy,
+                    ),
                   ),
                   Text(
-                    subtitle,
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 11,
                       color: GoVanColors.muted,
@@ -1874,30 +591,56 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right, color: GoVanColors.muted),
           ],
         ),
+      );
+
+  Widget _guardianChildCard(_Row child) {
+    final name = child['name']?.toString() ?? 'Child';
+    final initials = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .take(2)
+        .map((part) => part.isEmpty ? '' : part[0].toUpperCase())
+        .join();
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(19),
+        border: Border.all(color: GoVanColors.line),
       ),
-    ),
-  );
-  Widget _listRow(IconData icon, String title, String detail) => Padding(
-    padding: const EdgeInsets.only(bottom: 9),
-    child: SurfaceCard(
       child: Row(
         children: [
-          Icon(icon, color: GoVanColors.teal),
+          CircleAvatar(
+            radius: 25,
+            backgroundColor: const Color(0xFFE4F7F6),
+            child: Text(
+              initials,
+              style: const TextStyle(
+                color: GoVanColors.teal,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: GoVanColors.navy,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  detail,
+                  '${child['relationship'] ?? 'Linked passenger'} · ${child['email'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: GoVanColors.muted,
                     fontSize: 12,
@@ -1906,406 +649,945 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
               ],
             ),
           ),
-        ],
-      ),
-    ),
-  );
-  Widget _logout() => TextButton.icon(
-    onPressed: () async {
-      if (authService.user != null) await authService.logout();
-      if (!mounted) return;
-      Navigator.pushNamedAndRemoveUntil(context, '/welcome', (r) => false);
-    },
-    icon: const Icon(Icons.logout),
-    label: Text(
-      authService.user == null
-          ? 'Switch demo role'
-          : 'Log out / switch account',
-    ),
-  );
-  Future<void> _profilePage() => showModalBottomSheet<void>(
-    context: context,
-    builder: (sheetContext) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Demo account', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 10),
-            Text('Role: $roleName'),
-            Text(
-              'Name: ${widget.role == UserRole.driver
-                  ? repo.driverProfile.name
-                  : widget.role == UserRole.guardian
-                  ? 'Samira Khan'
-                  : 'Ayesha Khan'}',
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Account information is local sample data. Sign-in, password changes, and account synchronization are not connected.',
-              style: TextStyle(color: GoVanColors.muted),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.pop(sheetContext);
-                Navigator.pushNamedAndRemoveUntil(
-                  context,
-                  '/welcome',
-                  (r) => false,
-                );
-              },
-              icon: const Icon(Icons.logout),
-              label: const Text('Switch demo role'),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  Future<void> _toggleLocationSharing() async {
-    if (_positionSubscription != null) {
-      await _positionSubscription?.cancel();
-      if (mounted) {
-        setState(() {
-          _positionSubscription = null;
-          _locationStatus = 'Location sharing stopped on this device.';
-        });
-      }
-      return;
-    }
-
-    setState(() => _locationStatus = 'Checking location permission…');
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) {
-        setState(
-          () => _locationStatus = 'Device location services are turned off.',
-        );
-        return;
-      }
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        setState(
-          () => _locationStatus = 'Location permission was not granted.',
-        );
-        return;
-      }
-
-      setState(() => _locationStatus = 'Waiting for a device GPS fix…');
-      _positionSubscription =
-          Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 10,
-            ),
-          ).listen(
-            (position) {
-              if (!mounted) return;
-              setState(() {
-                _lastPosition = position;
-                _locationStatus =
-                    'GPS active · coordinates stay on this device.';
-              });
-            },
-            onError: (Object error) {
-              if (!mounted) return;
-              setState(() {
-                _positionSubscription = null;
-                _locationStatus = 'GPS unavailable: $error';
-              });
-            },
-          );
-      setState(
-        () => _locationStatus =
-            'Location permission granted; waiting for GPS updates.',
-      );
-    } catch (error) {
-      if (mounted) setState(() => _locationStatus = 'GPS unavailable: $error');
-    }
-  }
-
-  Future<void> _showNotifications() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (sheetContext, setSheet) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * .62,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Notifications · ${repo.unreadNotificationCount} unread',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close notifications',
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                      setState(() {});
-                    },
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Local sample updates. No push service is connected.',
-                style: TextStyle(color: GoVanColors.muted),
-              ),
-              const SizedBox(height: 14),
-              for (final notification in repo.notifications)
-                _notificationCard(
-                  notification,
-                  onTap: notification.isRead
-                      ? null
-                      : () => setSheet(
-                          () => repo.markNotificationRead(notification),
-                        ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-  Future<void> _showGuardianTracking() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (sheetContext) => SizedBox(
-      height: MediaQuery.sizeOf(sheetContext).height * .82,
-      child: Scaffold(
-        backgroundColor: GoVanColors.canvas,
-        body: SafeArea(
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerRight,
-                child: IconButton(
-                  tooltip: 'Close tracking',
-                  onPressed: () => Navigator.pop(sheetContext),
-                  icon: const Icon(Icons.close),
-                ),
-              ),
-              Expanded(
-                child: _trackPage(
-                  const ValueKey('guardian-track-sheet'),
-                  guardian: true,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-  Future<void> _support() => showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => const Padding(
-      padding: EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'GoVan support',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-          ),
-          SizedBox(height: 12),
-          Text(
-            'For this demo, support actions are not sent. In the connected product, contact your transport organization through its verified support channel.',
-          ),
-          SizedBox(height: 16),
-        ],
-      ),
-    ),
-  );
-  Future<void> _showSos() => showModalBottomSheet<void>(
-    context: context,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Emergency options',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'This demo does not send an alert or contact emergency services.',
-            style: TextStyle(color: GoVanColors.muted),
-          ),
-          const SizedBox(height: 14),
-          if (repo.alerts.isEmpty)
-            const Text(
-              'No demo alerts recorded.',
-              style: TextStyle(color: GoVanColors.muted),
-            )
-          else
-            for (final alert in repo.alerts.take(3))
-              ListTile(
-                dense: true,
-                leading: const Icon(
-                  Icons.warning_amber_rounded,
-                  color: GoVanColors.red,
-                ),
-                title: Text('Alert ${alert.id}'),
-                subtitle: Text(
-                  '${alert.message}\n${alert.createdAt.toLocal()}${alert.location == null ? '' : '\nLocation: ${alert.location}'}',
-                ),
-              ),
-          const SizedBox(height: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: GoVanColors.red),
-            onPressed: () {
-              final alert = repo.raiseSos(
-                tripId: activeTrip.status == 'active' ? activeTrip.id : null,
-                location: _lastPosition == null
-                    ? null
-                    : '${_lastPosition!.latitude}, ${_lastPosition!.longitude}',
-              );
-              Navigator.pop(ctx);
-              setState(() {});
-              showDemoMessage(
-                context,
-                'Local demo alert ${alert.id} recorded. No one was contacted.',
-              );
-            },
-            icon: const Icon(Icons.sos_rounded),
-            label: const Text('Record demo SOS alert'),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            leading: const Icon(
-              Icons.phone_in_talk_outlined,
-              color: GoVanColors.red,
-            ),
-            title: const Text('Call your local emergency number'),
-            subtitle: const Text(
-              'Use your phone directly if there is immediate danger.',
-            ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.support_agent),
-            title: const Text('Contact your transport organization'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _support();
-            },
-          ),
-        ],
-      ),
-    ),
-  );
-  Future<void> _incident() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Demo incident note'),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'Describe what happened'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Save locally'),
+          IconButton.filledTonal(
+            tooltip: 'Find routes',
+            onPressed: _routes.isEmpty ? null : () => setState(() => _tab = 1),
+            icon: const Icon(Icons.search_rounded),
           ),
         ],
       ),
     );
-    if (result != null && result.isNotEmpty && mounted) {
-      setState(() => repo.addIncident(result));
-      showDemoMessage(context, 'Incident note saved locally in demo activity.');
+  }
+
+  Widget _guardianLiveTripCard(_Row trip) {
+    final progress = trip['next_stop_name'] == null
+        ? 'Trip in progress'
+        : 'Next stop · ${trip['next_stop_name']}';
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFBDEAE5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE3F8F5),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: const Icon(
+                  Icons.directions_bus_rounded,
+                  color: GoVanColors.teal,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      trip['passenger_name']?.toString() ?? 'Your child',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: GoVanColors.navy,
+                      ),
+                    ),
+                    Text(
+                      trip['route_name']?.toString() ?? 'Assigned route',
+                      style: const TextStyle(
+                        color: GoVanColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.circle, size: 9, color: GoVanColors.success),
+              const SizedBox(width: 5),
+              const Text(
+                'LIVE',
+                style: TextStyle(
+                  color: GoVanColors.success,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .7,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: const LinearProgressIndicator(
+              minHeight: 6,
+              value: null,
+              color: GoVanColors.teal,
+              backgroundColor: Color(0xFFE9F1F4),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(
+                Icons.near_me_outlined,
+                color: GoVanColors.teal,
+                size: 17,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  progress,
+                  style: const TextStyle(
+                    color: GoVanColors.ink,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              if (trip['eta_minutes'] != null)
+                Text(
+                  '${trip['eta_minutes']} min',
+                  style: const TextStyle(
+                    color: GoVanColors.teal,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+            ],
+          ),
+          if (trip['last_location_at'] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Text(
+                'Location updated ${_time(trip['last_location_at'])}',
+                style: const TextStyle(color: GoVanColors.muted, fontSize: 11),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _guardianRoutesPage() => [
+    _section('Find transport'),
+    const Text(
+      'Choose a route that works for your family.',
+      style: TextStyle(color: GoVanColors.muted),
+    ),
+    const SizedBox(height: 12),
+    if (_children.isEmpty)
+      _empty(
+        'Link a child first',
+        'Your organization admin needs to connect a child to your account before you can request a ride.',
+      ),
+    if (_routes.isEmpty)
+      _empty(
+        'No routes available',
+        'Your organization has not published any routes yet.',
+      ),
+    ..._routes.map((route) => _guardianRouteCard(route)),
+  ];
+
+  Widget _guardianRouteCard(_Row route) {
+    final stops = (route['stops'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    final seats = route['seats_left'];
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: GoVanColors.line),
+        boxShadow: [
+          BoxShadow(
+            color: GoVanColors.navy.withValues(alpha: .035),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE7F4FF),
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Icon(Icons.route_rounded, color: GoVanColors.sky),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  route['name']?.toString() ?? 'Route',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: GoVanColors.navy,
+                  ),
+                ),
+              ),
+              if (seats != null) _seatBadge(seats),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(
+                  Icons.circle_outlined,
+                  color: GoVanColors.teal,
+                  size: 16,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  stops.map((x) => x['name'].toString()).join('  ·  '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: GoVanColors.ink,
+                    fontSize: 12,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(
+                Icons.schedule_rounded,
+                size: 16,
+                color: GoVanColors.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${route['pickup_time'] ?? 'Schedule available'}',
+                style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _busy || _children.isEmpty || stops.length < 2
+                    ? null
+                    : () => _requestRide(route),
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: const Text('Request ride'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _seatBadge(dynamic seats) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+    decoration: BoxDecoration(
+      color: const Color(0xFFE8F7F0),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      '$seats seats',
+      style: const TextStyle(
+        fontSize: 10,
+        color: Color(0xFF25815E),
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
+
+  List<Widget> _guardianChildrenPage() => [
+    _section('Your children'),
+    const Text(
+      'Linked by your organization',
+      style: TextStyle(color: GoVanColors.muted),
+    ),
+    const SizedBox(height: 10),
+    if (_children.isEmpty)
+      _empty(
+        'No children linked yet',
+        'Contact your organization admin to connect your child to your account.',
+      ),
+    ..._children.map(_guardianChildCard),
+    if (_children.isNotEmpty) ...[
+      _section('Current journeys'),
+      if (_activeTrips.isEmpty)
+        _empty(
+          'No active journeys',
+          'Live trip status appears here while a child is travelling.',
+        ),
+      ..._activeTrips.map(_guardianLiveTripCard),
+    ],
+  ];
+
+  List<Widget> _guardianBookingsPage() => [
+    Row(
+      children: [
+        Expanded(child: _section('Ride requests')),
+        TextButton.icon(
+          onPressed: () => setState(() => _tab = 1),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('New'),
+        ),
+      ],
+    ),
+    if (_bookings.isEmpty)
+      _empty(
+        'No requests yet',
+        'Your route and ride requests will appear here.',
+      ),
+    ..._bookings.map(_guardianBookingCard),
+  ];
+
+  Widget _guardianBookingCard(_Row booking) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 5),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(17),
+      border: Border.all(color: GoVanColors.line),
+    ),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      leading: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF4E4),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Icon(
+          Icons.event_available_rounded,
+          color: Color(0xFFBC7A21),
+        ),
+      ),
+      title: Text(
+        _bookingTitle(booking),
+        style: const TextStyle(
+          fontWeight: FontWeight.w800,
+          color: GoVanColors.navy,
+        ),
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          _bookingDetail(booking),
+          style: const TextStyle(color: GoVanColors.muted, height: 1.4),
+        ),
+      ),
+      trailing: booking['status'] == 'pending'
+          ? PopupMenuButton<String>(
+              tooltip: 'Request options',
+              onSelected: (_) => _cancelGuardianBooking(booking),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'cancel', child: Text('Cancel request')),
+              ],
+            )
+          : _bookingStatus(booking['status']?.toString() ?? 'pending'),
+    ),
+  );
+
+  Future<void> _cancelGuardianBooking(_Row booking) async {
+    try {
+      await _api.request(
+        '/bookings/requests/' + booking['id'].toString() + '/cancel',
+        method: 'PATCH',
+        data: const {},
+      );
+      await _load();
+      _message('Ride request cancelled.');
+    } on ApiFailure catch (e) {
+      _message(e.message);
     }
   }
-}
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.title, required this.detail});
-  final String title, detail;
-  @override
-  Widget build(BuildContext context) => SurfaceCard(
+  Widget _bookingStatus(String status) {
+    final color = switch (status.toLowerCase()) {
+      'confirmed' || 'completed' => const Color(0xFF25815E),
+      'rejected' || 'cancelled' => GoVanColors.error,
+      _ => const Color(0xFFBC7A21),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        status,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.w700,
+          fontSize: 10,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showNotifications() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: GoVanColors.canvas,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .68,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.notifications_active_rounded,
+                      color: GoVanColors.teal,
+                    ),
+                    const SizedBox(width: 9),
+                    const Text(
+                      'Family updates',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: GoVanColors.navy,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${_notifications.where((x) => x['read_at'] == null).length} new',
+                      style: const TextStyle(
+                        color: GoVanColors.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _notifications.isEmpty
+                    ? _empty(
+                        'You’re all caught up',
+                        'Trip and booking updates will appear here.',
+                      )
+                    : ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        children: [
+                          ..._notifications.map(
+                            (item) => _record(
+                              item,
+                              item['title']?.toString() ?? 'Update',
+                              '${item['message'] ?? ''}\n${_date(item['created_at'])}',
+                              onTap: () => _openNotification(item),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _listPage(
+    String title,
+    List<_Row> rows,
+    String Function(_Row) heading,
+    String Function(_Row) detail, {
+    bool driverActions = false,
+  }) => [
+    _section(title),
+    if (rows.isEmpty)
+      _empty(
+        'No records available',
+        'There is no live information for your account yet.',
+      )
+    else
+      ...rows.map(
+        (row) => _record(
+          row,
+          heading(row),
+          detail(row),
+          driverActions: driverActions,
+        ),
+      ),
+  ];
+
+  List<Widget> _routesPage() => [
+    _section('Routes in your organization'),
+    if (_routes.isEmpty)
+      _empty(
+        'No routes available',
+        'Your organization has not published routes yet.',
+      )
+    else
+      ..._routes.map(
+        (route) => _record(
+          route,
+          _routeTitle(route),
+          _routeDetail(route),
+          action: TextButton(
+            onPressed: _busy ? null : () => _requestRide(route),
+            child: const Text('Request'),
+          ),
+        ),
+      ),
+  ];
+
+  Future<void> _requestRide(_Row route) async {
+    final stops = (route['stops'] as List? ?? const [])
+        .whereType<Map>()
+        .toList();
+    if (stops.length < 2) {
+      _message('This route does not have enough stops for a booking request.');
+      return;
+    }
+    if (_guardian && _children.isEmpty) {
+      _message(
+        'Ask your organization admin to link a passenger to your account first.',
+      );
+      return;
+    }
+    final result = await showDialog<_Row>(
+      context: context,
+      builder: (_) => _RideRequestDialog(
+        route: route,
+        children: _children,
+        requireStudent: _guardian,
+      ),
+    );
+    if (result == null) return;
+    setState(() => _busy = true);
+    try {
+      await _api.request('/bookings/requests', method: 'POST', data: result);
+      await _load();
+      _message('Your ride request was submitted.');
+    } on ApiFailure catch (e) {
+      _message(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Widget> _notificationsPage() => [
+    _section('Notifications'),
+    if (_notifications.isEmpty)
+      _empty('No updates yet', 'Booking and trip updates will appear here.')
+    else
+      ..._notifications.map(
+        (x) => _record(
+          x,
+          x['title']?.toString() ?? 'Update',
+          (x['message'] ?? '').toString() + '\n' + _date(x['created_at']),
+          onTap: () => _openNotification(x),
+        ),
+      ),
+  ];
+
+  List<Widget> _safetyPage() => [
+    _section('Safety'),
+    _record(
+      {},
+      'Emergency alert',
+      'Send an alert to your organization. Device location is attached when available.',
+      action: FilledButton(
+        onPressed: _busy ? null : _sendSos,
+        child: const Text('Send SOS'),
+      ),
+    ),
+    _section('My alerts'),
+    if (_alerts.isEmpty)
+      _empty('No alerts recorded', 'Alerts sent from your account appear here.')
+    else
+      ..._alerts.map(
+        (x) => _record(
+          x,
+          'Alert ' + (x['status'] ?? '').toString(),
+          _date(x['created_at']),
+        ),
+      ),
+  ];
+
+  List<Widget> _profilePage() {
+    final u = _user ?? <String, dynamic>{};
+    return [
+      _section('My profile'),
+      _record(
+        u,
+        u['name']?.toString() ?? 'Account',
+        u['email']?.toString() ?? '',
+      ),
+      _detail('Account type', _role),
+      _detail(
+        'Organization',
+        u['organization_id'] == null
+            ? 'Not assigned'
+            : 'Organization #' + u['organization_id'].toString(),
+      ),
+      _detail('Account status', u['is_active'] == true ? 'Active' : 'Inactive'),
+      _detail('Phone', u['phone']?.toString() ?? 'Not provided'),
+      if (widget.role == UserRole.driver) ...[
+        _detail(
+          'License number',
+          u['license_number']?.toString() ?? 'Not provided',
+        ),
+        _detail(
+          'License expiry',
+          u['license_expiry']?.toString() ?? 'Not provided',
+        ),
+      ],
+      const SizedBox(height: 16),
+      OutlinedButton.icon(
+        onPressed: _logout,
+        icon: const Icon(Icons.logout_rounded),
+        label: const Text('Sign out'),
+      ),
+    ];
+  }
+
+  Widget _record(
+    _Row row,
+    String title,
+    String detail, {
+    Widget? action,
+    VoidCallback? onTap,
+    bool driverActions = false,
+  }) {
+    Widget? trailing = action;
+    if (driverActions) {
+      final status = row['status']?.toString();
+      if (status == 'scheduled')
+        trailing = TextButton(
+          onPressed: _busy ? null : () => _tripAction(row, 'start'),
+          child: const Text('Start'),
+        );
+      if (status == 'active')
+        trailing = PopupMenuButton<String>(
+          onSelected: (value) =>
+              value == 'end' ? _tripAction(row, 'end') : _shareLocation(row),
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'location',
+              child: Text('Share live location'),
+            ),
+            PopupMenuItem(value: 'end', child: Text('Complete trip')),
+          ],
+        );
+    }
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(15),
+        side: const BorderSide(color: GoVanColors.line),
+      ),
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        leading: Icon(
+          row.containsKey('service_date')
+              ? Icons.directions_bus_rounded
+              : Icons.circle_outlined,
+          color: GoVanColors.teal,
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: GoVanColors.ink,
+          ),
+        ),
+        subtitle: Text(
+          detail,
+          style: const TextStyle(color: GoVanColors.muted, height: 1.35),
+        ),
+        trailing: trailing,
+      ),
+    );
+  }
+
+  String _recordTitle(_Row x) =>
+      x['route_name']?.toString() ??
+      x['name']?.toString() ??
+      x['title']?.toString() ??
+      'Record';
+  String _recordDetail(_Row x) => x.containsKey('service_date')
+      ? _tripDetail(x)
+      : x.containsKey('route_name')
+      ? _bookingDetail(x)
+      : x['email']?.toString() ?? '';
+  String _routeTitle(_Row x) => x['name']?.toString() ?? 'Route';
+  String _routeDetail(_Row x) {
+    final stops = (x['stops'] as List? ?? const [])
+        .whereType<Map>()
+        .map((s) => s['name'].toString())
+        .join(' → ');
+    return stops.isEmpty ? 'No stops listed' : stops;
+  }
+
+  String _tripTitle(_Row x) =>
+      _routes
+          .where((r) => r['id'] == x['route_id'])
+          .firstOrNull?['name']
+          ?.toString() ??
+      'Route ' + (x['route_id'] ?? '').toString();
+  String _tripDetail(_Row x) =>
+      (x['status'] ?? 'Trip').toString() +
+      ' · ' +
+      (x['service_date'] ?? 'Date not set').toString();
+  String _bookingTitle(_Row x) => x['route_name']?.toString() ?? 'Booking';
+  String _bookingDetail(_Row x) =>
+      (x['status'] ?? '').toString() +
+      ' · ' +
+      (x['service_date'] ?? 'Date not set').toString() +
+      '\n' +
+      (x['boarding_stop_name'] ?? 'Pickup not set').toString() +
+      ' → ' +
+      (x['dropoff_stop_name'] ?? 'Drop-off not set').toString();
+
+  Widget _metric(String title, int value) => Card(
+    color: Colors.white,
+    elevation: 0,
+    child: ListTile(
+      leading: const Icon(Icons.assessment_outlined, color: GoVanColors.teal),
+      title: Text(
+        value.toString(),
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+      ),
+      subtitle: Text(title),
+    ),
+  );
+  Widget _section(String text) => Padding(
+    padding: const EdgeInsets.only(top: 14, bottom: 7),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w800,
+        color: GoVanColors.navy,
+      ),
+    ),
+  );
+  Widget _detail(String label, String value) => ListTile(
+    dense: true,
+    contentPadding: EdgeInsets.zero,
+    title: Text(
+      label,
+      style: const TextStyle(fontSize: 12, color: GoVanColors.muted),
+    ),
+    subtitle: Text(
+      value,
+      style: const TextStyle(fontSize: 15, color: GoVanColors.ink),
+    ),
+  );
+  Widget _empty(String title, String detail) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 5),
+    padding: const EdgeInsets.all(18),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: GoVanColors.line),
+    ),
     child: Column(
       children: [
-        const Icon(Icons.inbox_outlined, color: GoVanColors.muted, size: 34),
+        const Icon(Icons.inbox_outlined, color: GoVanColors.muted),
         const SizedBox(height: 8),
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
         Text(
           detail,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: GoVanColors.muted, fontSize: 12),
+          style: const TextStyle(color: GoVanColors.muted),
         ),
       ],
     ),
   );
+  Widget _errorCard(String message) => Card(
+    color: const Color(0xFFFFF0F0),
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Text(message, style: const TextStyle(color: GoVanColors.error)),
+    ),
+  );
+  String _date(dynamic value) {
+    if (value == null) return '';
+    final d = DateTime.tryParse(value.toString());
+    return d == null
+        ? value.toString()
+        : d.toLocal().toString().split(' ').first;
+  }
+
+  String _time(dynamic value) {
+    final parsed = DateTime.tryParse(value?.toString() ?? '')?.toLocal();
+    if (parsed == null) return 'recently';
+    final hour = parsed.hour % 12 == 0 ? 12 : parsed.hour % 12;
+    final minute = parsed.minute.toString().padLeft(2, '0');
+    return '$hour:$minute ${parsed.hour >= 12 ? 'PM' : 'AM'}';
+  }
 }
 
-class _MapPainter extends CustomPainter {
+class _RideRequestDialog extends StatefulWidget {
+  const _RideRequestDialog({
+    required this.route,
+    required this.children,
+    required this.requireStudent,
+  });
+  final _Row route;
+  final List<_Row> children;
+  final bool requireStudent;
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final road = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 14
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final fine = Paint()
-      ..color = const Color(0xFFD3DFE4)
-      ..strokeWidth = 1.3
-      ..style = PaintingStyle.stroke;
-    for (var i = 0; i < 4; i++) {
-      final y = size.height * (.2 + i * .22);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y + 8), fine);
+  State<_RideRequestDialog> createState() => _RideRequestDialogState();
+}
+
+class _RideRequestDialogState extends State<_RideRequestDialog> {
+  int? _pickup, _dropoff, _student;
+  DateTime _date = DateTime.now();
+  List<_Row> get _stops => (widget.route['stops'] as List? ?? const [])
+      .whereType<Map>()
+      .map((item) => _Row.from(item))
+      .toList();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.children.isNotEmpty) {
+      _student = widget.children.first['id'] as int;
     }
-    for (var i = 0; i < 5; i++) {
-      final x = size.width * (.13 + i * .19);
-      canvas.drawLine(Offset(x, 0), Offset(x + 10, size.height), fine);
-    }
-    final path = Path()
-      ..moveTo(0, size.height * .78)
-      ..cubicTo(
-        size.width * .25,
-        size.height * .85,
-        size.width * .4,
-        size.height * .3,
-        size.width * .58,
-        size.height * .48,
-      )
-      ..cubicTo(
-        size.width * .74,
-        size.height * .67,
-        size.width * .8,
-        size.height * .19,
-        size.width,
-        size.height * .24,
-      );
-    canvas.drawPath(path, road);
-    final line = Paint()
-      ..color = GoVanColors.teal
-      ..strokeWidth = 3
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawPath(path, line);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget build(BuildContext context) {
+    final stops = _stops;
+    final pickupSequence =
+        stops.where((x) => x['id'] == _pickup).firstOrNull?['sequence'] as int?;
+    final dropOptions = stops
+        .where(
+          (x) =>
+              pickupSequence == null || (x['sequence'] as int) > pickupSequence,
+        )
+        .toList();
+    return AlertDialog(
+      title: Text(
+        'Request ride · ' + (widget.route['name']?.toString() ?? 'Route'),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.requireStudent)
+              DropdownButtonFormField<int>(
+                initialValue: _student,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Passenger'),
+                items: widget.children
+                    .map(
+                      (x) => DropdownMenuItem<int>(
+                        value: x['id'] as int,
+                        child: Text(
+                          x['name'].toString(),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) => setState(() => _student = value),
+              ),
+            DropdownButtonFormField<int>(
+              initialValue: _pickup,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Pickup stop'),
+              items: stops
+                  .map(
+                    (x) => DropdownMenuItem<int>(
+                      value: x['id'] as int,
+                      child: Text(
+                        x['name'].toString(),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) => setState(() {
+                _pickup = value;
+                _dropoff = null;
+              }),
+            ),
+            DropdownButtonFormField<int>(
+              initialValue: _dropoff,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Drop-off stop'),
+              items: dropOptions
+                  .map(
+                    (x) => DropdownMenuItem<int>(
+                      value: x['id'] as int,
+                      child: Text(
+                        x['name'].toString(),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) => setState(() => _dropoff = value),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Service date'),
+              subtitle: Text(_date.toIso8601String().split('T').first),
+              trailing: const Icon(Icons.calendar_today_rounded),
+              onTap: () async {
+                final selected = await showDatePicker(
+                  context: context,
+                  initialDate: _date,
+                  firstDate: DateTime.now(),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                );
+                if (selected != null) setState(() => _date = selected);
+              },
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed:
+              _pickup == null ||
+                  _dropoff == null ||
+                  (widget.requireStudent && _student == null)
+              ? null
+              : () => Navigator.pop(context, <String, dynamic>{
+                  'route_id': widget.route['id'],
+                  'service_date': _date.toIso8601String().split('T').first,
+                  'boarding_stop_id': _pickup,
+                  'dropoff_stop_id': _dropoff,
+                  if (widget.requireStudent) 'student_id': _student,
+                }),
+          child: const Text('Submit request'),
+        ),
+      ],
+    );
+  }
 }

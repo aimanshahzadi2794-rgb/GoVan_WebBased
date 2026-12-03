@@ -107,14 +107,13 @@ def raise_alert(
         admin_id
         for (admin_id,) in db.query(models.User.id).filter(
             models.User.role.in_([
-                models.UserRole.admin,
                 models.UserRole.super_admin,
                 models.UserRole.organization_admin,
                 models.UserRole.fleet_manager,
             ]),
             models.User.is_active.is_(True),
             or_(
-                models.User.role.in_([models.UserRole.admin, models.UserRole.super_admin]),
+                models.User.role == models.UserRole.super_admin,
                 models.User.organization_id == alert_organization_id,
             ),
         ).all()

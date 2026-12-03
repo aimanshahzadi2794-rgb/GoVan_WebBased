@@ -30,7 +30,7 @@ export default function GuardianDashboard({ user }) {
     <div className="container">
       <div className="passenger-hero">
         <h2>Welcome, {user.name}</h2>
-        <p className="hero-sub">Your children and dependents linked to TravelEase.</p>
+        <p className="hero-sub">Your children and dependents linked to GoVan.</p>
       </div>
       <div className="card">
         <div className="section-header">

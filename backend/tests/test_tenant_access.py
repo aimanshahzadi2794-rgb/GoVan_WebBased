@@ -1,4 +1,6 @@
-from .conftest import register_and_login
+from app import models
+from app.auth import hash_password
+from .conftest import TestingSessionLocal, register_and_login
 
 
 def _create_organization(client, headers, name):
@@ -38,10 +40,20 @@ def test_organization_managers_are_scoped_on_lists_and_direct_ids(client):
         client, super_admin, "Manager A", "manager-a@example.com",
         "fleet_manager", org_a["id"],
     )
-    manager_b = _create_user(
-        client, super_admin, "Manager B", "manager-b@example.com",
-        "organization_admin", org_b["id"],
-    )
+    db = TestingSessionLocal()
+    try:
+        manager_b_record = models.User(
+            name="Manager B",
+            email="manager-b@example.com",
+            hashed_password=hash_password("Passw0rd!"),
+            role=models.UserRole.organization_admin,
+            organization_id=org_b["id"],
+        )
+        db.add(manager_b_record)
+        db.commit()
+        manager_b = {"id": manager_b_record.id, "email": manager_b_record.email}
+    finally:
+        db.close()
     # Manager accounts are provisioned by the platform administrator; obtain
     # their sessions without going through public registration.
     login_a = client.post("/auth/login", data={

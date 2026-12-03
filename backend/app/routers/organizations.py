@@ -8,7 +8,7 @@ from ..database import get_db
 from ..deps import (
     log_activity,
     require_organization_manager,
-    require_platform_admin,
+    require_super_admin,
     scope_organization_query,
 )
 
@@ -29,7 +29,7 @@ def list_organizations(
 def create_organization(
     payload: schemas.OrganizationCreate,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_platform_admin()),
+    admin: models.User = Depends(require_super_admin()),
 ):
     name = payload.name.strip()
     if not name:
@@ -55,7 +55,7 @@ def update_organization(
     organization_id: int,
     payload: schemas.OrganizationUpdate,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_platform_admin()),
+    admin: models.User = Depends(require_super_admin()),
 ):
     organization = db.get(models.Organization, organization_id)
     if not organization:
@@ -83,7 +83,7 @@ def update_organization(
 def delete_organization(
     organization_id: int,
     db: Session = Depends(get_db),
-    admin: models.User = Depends(require_platform_admin()),
+    admin: models.User = Depends(require_super_admin()),
 ):
     organization = db.get(models.Organization, organization_id)
     if not organization:

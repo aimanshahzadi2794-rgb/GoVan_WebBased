@@ -1,6 +1,7 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from .. import models, schemas
@@ -12,9 +13,85 @@ from ..deps import (
     log_activity,
     require_organization_manager,
     scope_organization_query,
+    require_super_admin,
+    require_role,
 )
+from datetime import datetime, timezone
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.get("/member-registration-requests", response_model=List[schemas.OrganizationMemberRequestOut])
+def list_member_registration_requests(
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_role("organization_admin")),
+):
+    if admin.organization_id is None:
+        raise HTTPException(status_code=403, detail="An organization must be assigned to this account")
+    return db.query(models.OrganizationMemberRequest).filter(
+        models.OrganizationMemberRequest.organization_id == admin.organization_id,
+        models.OrganizationMemberRequest.status == "pending",
+    ).order_by(models.OrganizationMemberRequest.created_at, models.OrganizationMemberRequest.id).all()
+
+
+@router.post("/member-registration-requests/{request_id}/approve", response_model=schemas.UserOut)
+def approve_member_registration_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_role("organization_admin")),
+):
+    request = db.query(models.OrganizationMemberRequest).filter(
+        models.OrganizationMemberRequest.id == request_id,
+        models.OrganizationMemberRequest.organization_id == admin.organization_id,
+        models.OrganizationMemberRequest.status == "pending",
+    ).first()
+    if request is None:
+        raise HTTPException(status_code=404, detail="Pending signup request not found")
+    organization = db.get(models.Organization, admin.organization_id)
+    if organization is None or not organization.is_active:
+        raise HTTPException(status_code=409, detail="This organization is unavailable")
+    if not request.password_hash:
+        raise HTTPException(status_code=409, detail="Signup request has no valid credentials; ask the person to submit it again")
+    if db.query(models.User.id).filter(func.lower(models.User.email) == request.email.lower()).first():
+        raise HTTPException(status_code=409, detail="An account already exists for this email")
+    user = models.User(
+        name=request.name, email=request.email, hashed_password=request.password_hash,
+        role=models.UserRole(request.role), organization_id=organization.id, is_active=True,
+    )
+    db.add(user)
+    request.status = "approved"
+    request.password_hash = None
+    request.reviewed_at = datetime.now(timezone.utc)
+    request.reviewed_by_id = admin.id
+    log_activity(db, admin, "organization_member_signup.approved", "user", None,
+                 organization_id=organization.id, details={"email": request.email, "role": request.role})
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.post("/member-registration-requests/{request_id}/reject", status_code=204)
+def reject_member_registration_request(
+    request_id: int,
+    db: Session = Depends(get_db),
+    admin: models.User = Depends(require_role("organization_admin")),
+):
+    request = db.query(models.OrganizationMemberRequest).filter(
+        models.OrganizationMemberRequest.id == request_id,
+        models.OrganizationMemberRequest.organization_id == admin.organization_id,
+        models.OrganizationMemberRequest.status == "pending",
+    ).first()
+    if request is None:
+        raise HTTPException(status_code=404, detail="Pending signup request not found")
+    email = request.email
+    request.status = "rejected"
+    request.password_hash = None
+    request.reviewed_at = datetime.now(timezone.utc)
+    request.reviewed_by_id = admin.id
+    log_activity(db, admin, "organization_member_signup.rejected", "organization_member_request", request.id,
+                 organization_id=admin.organization_id, details={"email": email})
+    db.commit()
+    return Response(status_code=204)
 
 
 def _ensure_organization_exists(db: Session, organization_id: int | None):
@@ -30,6 +107,11 @@ def list_users(
     if admin.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager} and admin.organization_id is None:
         return []
     query = scope_organization_query(db.query(models.User), models.User, admin)
+    if admin.role != models.UserRole.super_admin:
+        query = query.filter(or_(
+            models.User.role != models.UserRole.organization_admin,
+            models.User.is_active.is_(True),
+        ))
     return query.order_by(models.User.created_at.desc(), models.User.id.desc()).all()
 
 
@@ -40,6 +122,13 @@ def create_user(
     admin: models.User = Depends(require_organization_manager()),
 ):
     organization_id = payload.organization_id
+    if payload.role == models.UserRole.admin:
+        raise HTTPException(status_code=403, detail="The legacy admin role is disabled; use a Super Admin or organization admin account")
+    if payload.role == models.UserRole.organization_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Organization admins must submit a signup request for Super Admin approval",
+        )
     if not is_platform_admin(admin):
         if admin.organization_id is None:
             raise HTTPException(status_code=403, detail="An organization must be assigned to this account")
@@ -60,7 +149,7 @@ def create_user(
         if payload.role == models.UserRole.super_admin:
             raise HTTPException(status_code=400, detail="Super administrators are platform-wide and must not have an organization")
         raise HTTPException(status_code=400, detail="Manager accounts must be assigned to an organization")
-    if payload.role in {models.UserRole.admin, models.UserRole.super_admin} and organization_id is not None:
+    if payload.role == models.UserRole.super_admin and organization_id is not None:
         raise HTTPException(status_code=400, detail="Platform administrator accounts must not have an organization")
     _ensure_organization_exists(db, organization_id)
     if organization_id is not None:
@@ -90,6 +179,73 @@ def create_user(
     return user
 
 
+@router.get("/organization-admin-requests", response_model=List[schemas.UserOut])
+def list_organization_admin_requests(
+    db: Session = Depends(get_db),
+    super_admin: models.User = Depends(require_super_admin()),
+):
+    return (
+        db.query(models.User)
+        .filter(
+            models.User.role == models.UserRole.organization_admin,
+            models.User.is_active.is_(False),
+        )
+        .order_by(models.User.created_at, models.User.id)
+        .all()
+    )
+
+
+@router.post("/{user_id}/approve-organization-admin", response_model=schemas.UserOut)
+def approve_organization_admin_request(
+    user_id: int,
+    db: Session = Depends(get_db),
+    super_admin: models.User = Depends(require_super_admin()),
+):
+    user = db.get(models.User, user_id)
+    if user is None or user.role != models.UserRole.organization_admin or user.is_active:
+        raise HTTPException(status_code=404, detail="Pending organization admin request not found")
+    organization = db.get(models.Organization, user.organization_id)
+    if organization is None or not organization.is_active:
+        raise HTTPException(status_code=409, detail="The selected organization is unavailable")
+
+    user.is_active = True
+    log_activity(
+        db,
+        super_admin,
+        "organization_admin_signup.approved",
+        "user",
+        user.id,
+        organization_id=organization.id,
+        details={"email": user.email},
+    )
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.delete("/{user_id}/organization-admin-request", status_code=204)
+def reject_organization_admin_request(
+    user_id: int,
+    db: Session = Depends(get_db),
+    super_admin: models.User = Depends(require_super_admin()),
+):
+    user = db.get(models.User, user_id)
+    if user is None or user.role != models.UserRole.organization_admin or user.is_active:
+        raise HTTPException(status_code=404, detail="Pending organization admin request not found")
+    log_activity(
+        db,
+        super_admin,
+        "organization_admin_signup.rejected",
+        "user",
+        user.id,
+        organization_id=user.organization_id,
+        details={"email": user.email},
+    )
+    db.delete(user)
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.patch("/{user_id}", response_model=schemas.UserOut)
 def update_user(
     user_id: int,
@@ -103,6 +259,23 @@ def update_user(
     ensure_organization_access(admin, user.organization_id)
 
     updates = payload.model_dump(exclude_unset=True)
+    if user.role == models.UserRole.organization_admin and admin.role != models.UserRole.super_admin:
+        if "role" in updates or "is_active" in updates:
+            raise HTTPException(status_code=403, detail="Only the Super Admin can change organization admin access")
+    if updates.get("role") == models.UserRole.organization_admin and user.role != models.UserRole.organization_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Organization admins must submit a signup request for Super Admin approval",
+        )
+    if (
+        user.role == models.UserRole.organization_admin
+        and not user.is_active
+        and updates.get("is_active") is True
+        and admin.role != models.UserRole.super_admin
+    ):
+        raise HTTPException(status_code=403, detail="Only the Super Admin can approve an organization admin signup")
+    if updates.get("role") == models.UserRole.admin:
+        raise HTTPException(status_code=403, detail="The legacy admin role is disabled")
     if "organization_id" in updates:
         _ensure_organization_exists(db, updates["organization_id"])
         ensure_organization_access(admin, updates["organization_id"])
@@ -120,7 +293,7 @@ def update_user(
         raise HTTPException(status_code=400, detail="You cannot deactivate or change the role of your own account")
     effective_role = updates.get("role", user.role)
     effective_organization_id = updates.get("organization_id", user.organization_id)
-    if effective_role in {models.UserRole.admin, models.UserRole.super_admin} and effective_organization_id is not None:
+    if effective_role == models.UserRole.super_admin and effective_organization_id is not None:
         raise HTTPException(status_code=400, detail="Platform administrator accounts must not have an organization")
     if effective_role in {models.UserRole.organization_admin, models.UserRole.fleet_manager} and effective_organization_id is None:
         raise HTTPException(status_code=400, detail="Manager accounts must be assigned to an organization")

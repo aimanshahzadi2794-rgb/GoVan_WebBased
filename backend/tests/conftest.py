@@ -51,6 +51,20 @@ def client():
 
 def register_and_login(client, email, password="Passw0rd!", role="passenger", name="Test User"):
     if role == "admin":
+        # Legacy endpoint tests need an authorized platform principal. Seed a
+        # Super Admin explicitly; legacy-admin denial is covered separately.
+        db = TestingSessionLocal()
+        try:
+            db.add(models.User(
+                name=name,
+                email=email,
+                hashed_password=hash_password(password),
+                role=models.UserRole.super_admin,
+            ))
+            db.commit()
+        finally:
+            db.close()
+    elif role == "legacy_admin":
         db = TestingSessionLocal()
         try:
             db.add(models.User(
@@ -70,11 +84,19 @@ def register_and_login(client, email, password="Passw0rd!", role="passenger", na
         )
         assert response.status_code == 201
     else:
-        response = client.post(
-            "/auth/register",
-            json={"name": name, "email": email, "password": password, "role": role},
-        )
-        assert response.status_code == 201
+        # Endpoint tests seed legitimate principals directly. Public onboarding
+        # is exercised through its approval workflow in test_auth.py.
+        db = TestingSessionLocal()
+        try:
+            db.add(models.User(
+                name=name,
+                email=email,
+                hashed_password=hash_password(password),
+                role=models.UserRole(role),
+            ))
+            db.commit()
+        finally:
+            db.close()
 
     resp = client.post("/auth/login", data={"username": email, "password": password})
     assert resp.status_code == 200

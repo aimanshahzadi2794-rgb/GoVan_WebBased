@@ -122,8 +122,8 @@ def get_or_create_maintenance(vehicle_id, title, category, due_at, odometer_km=N
 def main():
     created = []
 
-    admin, is_new = get_or_create_user("Admin User", "admin@govan.dev", models.UserRole.admin)
-    created.append(("admin", admin.email, is_new))
+    admin, is_new = get_or_create_user("Super Admin", "admin@govan.dev", models.UserRole.super_admin)
+    created.append(("super_admin", admin.email, is_new))
 
     driver1, is_new = get_or_create_user("Dave Driver", "dave@govan.dev", models.UserRole.driver)
     created.append(("driver", driver1.email, is_new))
@@ -240,7 +240,7 @@ def main():
     created.append(("maintenance", m2.title, is_new))
 
     print("\nSeed complete. Demo accounts (all use password: {}):\n".format(DEMO_PASSWORD))
-    print(f"  Admin:     admin@govan.dev")
+    print(f"  Super Admin: admin@govan.dev")
     print(f"  Driver 1:  dave@govan.dev   (assigned to {v1.plate_number}, route: {r1.name})")
     print(f"  Driver 2:  sana@govan.dev   (assigned to {v2.plate_number}, route: {r2.name})")
     print(f"  Passenger 1: pat@govan.dev  (booked on {r1.name})")

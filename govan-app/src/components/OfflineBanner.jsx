@@ -9,11 +9,11 @@ export default function OfflineBanner() {
     const onConnectionChange = (event) => setIsOnline(event.detail.online);
     window.addEventListener("online", setOnline);
     window.addEventListener("offline", setOffline);
-    window.addEventListener("travelease:connection", onConnectionChange);
+    window.addEventListener("govan:connection", onConnectionChange);
     return () => {
       window.removeEventListener("online", setOnline);
       window.removeEventListener("offline", setOffline);
-      window.removeEventListener("travelease:connection", onConnectionChange);
+      window.removeEventListener("govan:connection", onConnectionChange);
     };
   }, []);
 

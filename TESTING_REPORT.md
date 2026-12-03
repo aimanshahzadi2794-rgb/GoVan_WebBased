@@ -36,7 +36,7 @@ The application is **not feature-complete for the broader AI/demo acceptance lis
 
 - `admin-web`: `npm run lint` passed; `npm run build` passed on Vite 8.3.5 and React Router 7.18.5.
 - `govan-app`: `npm run lint` passed; `npm run build` passed on Vite 7.3.7 and React Router 7.18.5. PWA manifest and service worker were generated.
-- After the dependency updates, both Vite servers returned HTTP 200 for their root pages. Static page titles were `TravelEase Admin` and `TravelEase`.
+- After the dependency updates, both Vite servers returned HTTP 200 for their root pages. Current static page titles are `GoVan Admin` and `GoVan` following the branding update.
 - Browser-driven navigation, form submission, table/filter/chart actions, live API requests from the rendered app, console errors, map rendering, and responsive layout were not visually exercised. Computer-use access to Chrome was unavailable in this run.
 
 ### Demo data

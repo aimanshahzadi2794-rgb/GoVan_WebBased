@@ -7,6 +7,7 @@ def test_first_admin_bootstrap_and_registration_lockout(client, monkeypatch):
     assert status.json() == {
         "needs_first_admin": True,
         "admin_bootstrap_enabled": True,
+        "legacy_admin_present": False,
     }
 
     headers = {"X-GoVan-Bootstrap-Token": TEST_ADMIN_BOOTSTRAP_TOKEN}
@@ -20,6 +21,7 @@ def test_first_admin_bootstrap_and_registration_lockout(client, monkeypatch):
     assert status.json() == {
         "needs_first_admin": False,
         "admin_bootstrap_enabled": True,
+        "legacy_admin_present": False,
     }
 
     second_admin = client.post("/auth/bootstrap-admin", headers=headers, json={
@@ -28,13 +30,13 @@ def test_first_admin_bootstrap_and_registration_lockout(client, monkeypatch):
         "password": "Passw0rd!",
     })
     assert second_admin.status_code == 403
-    assert second_admin.json()["detail"] == "The first administrator has already been created"
+    assert second_admin.json()["detail"] == "The first Super Admin has already been created"
 
     public_admin = client.post("/auth/register", json={
         "name": "Public Admin", "email": "public-admin@example.com",
         "password": "Passw0rd!", "role": "admin",
     })
-    assert public_admin.status_code == 403
+    assert public_admin.status_code == 422
 
 
 def test_admin_can_manage_users_but_not_demote_or_deactivate_self(client):
