@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This is a local code audit and foundation change only. The first Phase 0.1 validation was mistakenly run in a detached worktree at partner commit `222627f1c2b609f994b1ab198e4897719b0c42b1`, rather than the primary stable checkout at `801c40d99484b451f3c25e4aa0f77178980d5d9e`. The partner commit changes authentication code and seven backend test files relative to the stable commit. The focused database URL test and `database.py`/`models.py` source changes were separately checked against the stable source; the stable `.env.example`'s Super Admin bootstrap-token example must be retained. The Phase 0 and SRS audit documents are preserved. No Supabase project was selected or contacted, no cloud schema was inspected, and no cloud migration was run.
+This is a local code audit and foundation change only. The first Phase 0.1 validation was mistakenly run in a detached worktree at partner commit `222627f1c2b609f994b1ab198e4897719b0c42b1`, rather than the primary stable checkout at `801c40d99484b451f3c25e4aa0f77178980d5d9e`. The partner commit changes authentication code and seven backend test files relative to the stable commit. The focused database URL test and `database.py`/`models.py` source changes were separately checked against the stable source; the stable `.env.example`'s Super Admin bootstrap-token example must be retained. The Phase 0 and SRS audit documents are preserved. The owner later selected the development project and a read-only SSLRequest/TLS handshake was completed with certificate and hostname verification. No authenticated database session or catalog inspection completed, and no cloud migration was run.
 
 ## Existing support
 
