@@ -812,3 +812,21 @@ class ProviderServiceListing(Base):
     status = Column(String(16), nullable=False, default="draft", server_default="draft")
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class TransportArrangement(Base):
+    __tablename__ = "transport_arrangements"
+    id = Column(Integer, primary_key=True)
+    listing_id = Column(Integer, ForeignKey("provider_service_listings.id"), nullable=False, index=True)
+    guardian_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    passenger_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    pickup = Column(String(160), nullable=False)
+    destination = Column(String(160), nullable=False)
+    start_date = Column(Date, nullable=False)
+    status = Column(String(16), nullable=False)
+    __table_args__ = (
+        CheckConstraint("status IN ('pending','accepted','rejected','cancelled')", name="arrangement_status"),
+        Index("uq_open_arrangement_child", "passenger_id", unique=True,
+              sqlite_where=text("status IN ('pending','accepted')"),
+              postgresql_where=text("status IN ('pending','accepted')")),
+    )

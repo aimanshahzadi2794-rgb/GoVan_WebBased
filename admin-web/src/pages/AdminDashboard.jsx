@@ -1,3 +1,4 @@
+import TransportArrangements from "../components/TransportArrangements.jsx";
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api";
@@ -293,7 +294,7 @@ export default function AdminDashboard({ user }) {
       {superAdmin && tab === "Organizations" && <OrganizationsTab organizations={organizations} applications={organizationApplications} onChange={refreshAll} setError={setError} />}
       {superAdmin && tab === "Driver Reviews" && <DriverReviewsTab setError={setError} />}
       {!superAdmin && tab === "Driver Memberships" && user.organization_id && <DriverMembershipsTab organizationId={user.organization_id} setError={setError} />}
-      {!superAdmin && tab === "Service Listings" && user.organization_id && <ProviderServiceListingsTab setError={setError} />}
+      {!superAdmin && tab === "Service Listings" && user.organization_id && <><ProviderServiceListingsTab setError={setError} /><TransportArrangements /></>}
       {tab === "Alerts" && (!superAdmin || hasOrganizationFilter) && <AlertsTab alerts={filteredAlerts} onChange={refreshAll} setError={setError} />}
       {tab === "Audit" && (!superAdmin || hasOrganizationFilter) && <AuditTab users={filteredUsers} organizationFilter={organizationFilter} superAdmin={superAdmin} setError={setError} />}
       </>

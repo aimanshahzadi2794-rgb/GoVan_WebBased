@@ -1,3 +1,4 @@
+import TransportArrangements from "../components/TransportArrangements.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
@@ -35,6 +36,7 @@ export default function DriverMarketplacePanel() {
   }
   if (!state && !error) return <div className="card" role="status">Loading driver marketplace profile…</div>;
   return <div className="driver-marketplace-panel">
+    <TransportArrangements />
     {error && <div className="error-text" role="alert">{error}</div>}
     {notice && <div className="success-text" role="status">{notice}</div>}
     {state && <section className="card"><h3>Driver verification</h3><p>Email: {state.email_verified ? "verified" : "pending verification"} · Review: {state.status}</p>{state.review_reason && <p>{state.review_reason}</p>}

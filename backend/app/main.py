@@ -18,7 +18,7 @@ from sqlalchemy import inspect, text
 from .database import BACKEND_DIR, Base, engine, ensure_sqlite_schema
 from .routers import auth, vehicles, drivers, routes, trips, bookings, alerts, maintenance, users, organizations, reports, guardian, audit, organization_applications
 from .routers import geocode, demo, schools
-from .routers import notifications, driver_marketplace
+from .routers import notifications, driver_marketplace, transport_arrangements
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +102,7 @@ app.include_router(bookings.router)
 app.include_router(alerts.router)
 app.include_router(notifications.router)
 app.include_router(driver_marketplace.router)
+app.include_router(transport_arrangements.router)
 app.include_router(maintenance.router)
 app.include_router(geocode.router)
 app.include_router(demo.router)

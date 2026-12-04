@@ -1,3 +1,4 @@
+import TransportDiscovery from "../components/TransportDiscovery.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import PassengerLiveRoute from "../components/PassengerLiveRoute.jsx";
@@ -28,6 +29,7 @@ export default function GuardianDashboard({ user }) {
 
   return (
     <div className="container">
+      <TransportDiscovery passengers={passengers} />
       <div className="passenger-hero">
         <h2>Welcome, {user.name}</h2>
         <p className="hero-sub">Your children and dependents linked to GoVan.</p>

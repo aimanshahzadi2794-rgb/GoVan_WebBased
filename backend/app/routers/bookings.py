@@ -15,6 +15,8 @@ from ..deps import (
 from ..notification_service import notify_passenger_and_guardians
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
+from .transport_arrangements import check_dated_capacity
+
 BOOKING_STATES = {"pending", "confirmed", "rejected", "cancelled", "completed"}
 
 
@@ -270,6 +272,7 @@ def approve_booking(booking_id: int, payload: schemas.BookingDecision, db: Sessi
     count=db.query(models.Booking).filter(models.Booking.trip_id==trip.id, models.Booking.service_date==service_date,
         models.Booking.status=="confirmed", or_(models.Booking.is_synthetic.is_(False),
         and_(models.Booking.trip_id.is_not(None), models.Booking.service_date.is_not(None)))).count()
+    check_dated_capacity(db, vehicle, service_date, booking.passenger_id)
     if count >= vehicle.capacity: raise HTTPException(status_code=409, detail="Trip is at capacity")
     conflict=db.query(models.Booking.id).filter(models.Booking.trip_id==trip.id, models.Booking.service_date==service_date,
         models.Booking.passenger_id==booking.passenger_id, models.Booking.status=="confirmed").first()
