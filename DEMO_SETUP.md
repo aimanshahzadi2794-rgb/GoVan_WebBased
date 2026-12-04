@@ -2,7 +2,7 @@
 
 This demo runs on an isolated SQLite clone at `%LOCALAPPDATA%\GoVan\demo-database\govan-demo.sqlite`. The original `backend\govan.db` is used only as the clone source and is never seeded, reset, migrated, or re-created by the demo initializer. The demo clone stays at the current Alembic head; initialization does not run migrations.
 
-All newly generated accounts and records are synthetic. Passwords are random and stored only in the ACL-restricted private file `%LOCALAPPDATA%\GoVan\demo-database\credentials.json`. Do not copy passwords into source control, screenshots, or presentations. Existing source accounts are retained in the clone with their existing password hashes; their passwords are not changed or disclosed by this setup.
+All newly generated accounts and records are synthetic. Passwords are random and stored only in the ACL-restricted private file `%LOCALAPPDATA%\GoVan\demo-database\credentials.json`. A short copy-friendly account sheet is generated beside it as `%LOCALAPPDATA%\GoVan\demo-database\DEMO_LOGIN.txt`. Do not copy passwords into source control, screenshots, or presentations. Existing source accounts are retained in the clone with their existing password hashes; their passwords are not changed or disclosed by this setup.
 
 ## Initialize and verify
 

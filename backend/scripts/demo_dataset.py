@@ -11,8 +11,8 @@ PRIVATE = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / 
 DATABASE = PRIVATE / "govan-demo.sqlite"
 CREDENTIALS = PRIVATE / "credentials.json"
 ORG_DEFS = [
-    ("Lahore Student Mobility North Demo", "school", "demo-north@govan.test", "Johar Town; Wapda Town; Faisal Town"),
-    ("Lahore Student Mobility South Demo", "school", "demo-south@govan.test", "Township; Model Town; Garden Town"),
+    ("Lahore Student Mobility North Demo", "school", "demo-north@example.com", "Johar Town; Wapda Town; Faisal Town"),
+    ("Lahore Student Mobility South Demo", "school", "demo-south@example.com", "Township; Model Town; Garden Town"),
 ]
 AREAS = [
     ("Johar Town", 31.4697, 74.2728), ("Wapda Town", 31.4369, 74.2700),
@@ -71,6 +71,23 @@ def load_credentials():
         tmp=CREDENTIALS.with_suffix(".new")
         tmp.write_text(json.dumps(payload,indent=2),encoding="utf-8")
         os.replace(tmp,CREDENTIALS)
+        selected=[
+            ("Super Admin","demo.superadmin@govan.test"),
+            ("Organization Admin","demo.admin.north@govan.test"),
+            ("Fleet Manager North","demo.manager.north@govan.test"),
+            ("Fleet Manager South","demo.manager.south@govan.test"),
+            ("Independent Driver","demo.driver01@govan.test"),
+            ("Driver with incoming requests","demo.driver03@govan.test"),
+            ("Parent/Guardian","demo.guardian01@govan.test"),
+            ("Student","demo.student01@govan.test"),
+        ]
+        lines=["GoVan LOCAL SYNTHETIC DEMO ACCOUNTS","Do not share or commit this file.",""]
+        for label,email in selected:
+            account=PASSWORDS.get(email)
+            password=account.get("password") if isinstance(account,dict) else account
+            if password:
+                lines.extend([label,f"Email: {email}",f"Password: {password}",""])
+        (PRIVATE/"DEMO_LOGIN.txt").write_text("\n".join(lines),encoding="utf-8")
     return save
 
 def credential(email,role,org):
@@ -118,7 +135,7 @@ def seed():
                 org=models.Organization(name=name,type=models.OrganizationType(kind),contact_email=email,is_synthetic=True,verification_status="approved",service_areas_text=areas,subscription_plan="demo")
                 db.add(org);db.flush()
             else:
-                org.is_synthetic=True;org.is_active=True;org.verification_status="approved";org.service_areas_text=areas
+                org.contact_email=email;org.is_synthetic=True;org.is_active=True;org.verification_status="approved";org.service_areas_text=areas
             orgs.append(org)
         north,south=orgs
         superadmin=user(db,"Demo Super Admin","demo.superadmin@govan.test",models.UserRole.super_admin)
@@ -276,8 +293,9 @@ def seed():
             ref=str(uuid.uuid5(uuid.NAMESPACE_URL,"govan:"+name))
             app=db.query(models.OrganizationApplication).filter_by(reference=ref).first()
             if not app:
-                app=models.OrganizationApplication(reference=ref,organization_name=name,organization_type=models.OrganizationType.school,contact_person_name=GUARDIAN_NAMES[idx],contact_email=f"enrollment{idx+1}@demo-govan.test",contact_phone=f"+92 300 557{idx+1:04d}",city="Lahore",address=f"{AREAS[idx][0]}, Lahore",description="Synthetic application record for local workflow demonstration; no real organization.",status=status,submitted_at=NOW-timedelta(days=2))
+                app=models.OrganizationApplication(reference=ref,organization_name=name,organization_type=models.OrganizationType.school,contact_person_name=GUARDIAN_NAMES[idx],contact_email=f"enrollment{idx+1}@example.com",contact_phone=f"+92 300 557{idx+1:04d}",city="Lahore",address=f"{AREAS[idx][0]}, Lahore",description="Synthetic application record for local workflow demonstration; no real organization.",status=status,submitted_at=NOW-timedelta(days=2))
                 db.add(app);db.flush()
+            app.contact_email=f"enrollment{idx+1}@example.com"
             if app.workflow_state is None:
                 app.workflow_state=models.OrganizationApplicationWorkflow(application_id=app.id,email_verified_at=NOW-timedelta(days=1) if verified else None)
             if status=="rejected":
