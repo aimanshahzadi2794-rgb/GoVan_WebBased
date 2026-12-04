@@ -9,6 +9,17 @@ import 'marketplace_panel.dart';
 
 typedef _Row = Map<String, dynamic>;
 
+String dashboardGreeting(String? name, DateTime localTime) {
+  final hour = localTime.hour;
+  final period = hour < 12
+      ? 'morning'
+      : hour < 17
+      ? 'afternoon'
+      : 'evening';
+  final first = (name ?? '').trim().split(RegExp(r'\s+')).first;
+  return first.isEmpty ? 'Good $period' : 'Good $period, $first';
+}
+
 class RoleHomeScreen extends StatefulWidget {
   const RoleHomeScreen({super.key, required this.role, this.auth});
   final AuthService? auth;
@@ -537,7 +548,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(
-        'Hello, ${_user?['name']?.toString() ?? ''}',
+        dashboardGreeting(_user?['name'] as String?, DateTime.now()),
         style: const TextStyle(
           fontSize: 24,
           fontWeight: FontWeight.w800,
@@ -633,10 +644,6 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   ];
 
   Widget _guardianWelcomeCard() {
-    final firstName = (_user?['name']?.toString() ?? '')
-        .trim()
-        .split(' ')
-        .first;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -701,7 +708,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           ),
           const SizedBox(height: 18),
           Text(
-            'Good ${_greetingTime()}, ${firstName.isEmpty ? 'Parent' : firstName}',
+            dashboardGreeting(_user?['name'] as String?, DateTime.now()),
             style: const TextStyle(
               color: Colors.white,
               fontSize: 22,
@@ -729,13 +736,6 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         ],
       ),
     );
-  }
-
-  String _greetingTime() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'morning';
-    if (hour < 17) return 'afternoon';
-    return 'evening';
   }
 
   Widget _parentMetric(String title, int value, IconData icon, Color color) =>

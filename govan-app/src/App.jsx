@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { api } from "./api";
 import Login from "./pages/Login.jsx";
@@ -12,8 +12,27 @@ export default function App() {
   const [user, setUser] = useState(() => (
     ["reset_token", "guardian_token", "driver_token"].some(key => new URLSearchParams(window.location.search).has(key))
       ? null
-      : api.currentUser()
+      : api.currentUser() && { ...api.currentUser(), name: "" }
   ));
+
+  const sessionToken = localStorage.getItem("govan_token");
+  const userId = user?.id;
+  useEffect(() => {
+    if (!sessionToken || userId == null) return;
+    let active = true;
+    api.get("/auth/me").then(profile => {
+      if (active && localStorage.getItem("govan_token") === sessionToken) {
+        localStorage.setItem("govan_user", JSON.stringify(profile));
+        setUser(profile);
+      }
+    }).catch(error => {
+      if (active && error.status === 401 && localStorage.getItem("govan_token") === sessionToken) {
+        api.logout();
+        setUser(null);
+      }
+    });
+    return () => { active = false; };
+  }, [sessionToken, userId]);
 
   function handleLogout() {
     api.logout();

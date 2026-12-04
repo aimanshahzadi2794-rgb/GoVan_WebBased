@@ -1,3 +1,4 @@
+import { dashboardGreeting } from "../greeting";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import StatusPill from "../components/StatusPill.jsx";
@@ -289,7 +290,7 @@ export default function DriverDashboard({ user }) {
       <div className="section-header">
         <div>
           <h2>{screen === "trips" ? "Today's assigned trips" : screen === "profile" ? "Driver profile" : "Driver onboarding and marketplace"}</h2>
-          <p className="driver-welcome">Welcome, {user.name}</p>
+          <p className="driver-welcome">{dashboardGreeting(user.name)}</p>
         </div>
         <div className="driver-header-actions">
           <button className="secondary" onClick={() => setScreen(screen === "trips" ? "profile" : screen === "profile" ? "marketplace" : "trips")}>

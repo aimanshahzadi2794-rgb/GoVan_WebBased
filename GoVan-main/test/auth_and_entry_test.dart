@@ -269,7 +269,7 @@ void main() {
           isNull,
           reason: 'Dashboard overflowed at ${width.toInt()}px.',
         );
-        expect(find.text('Hello, Ayesha'), findsOneWidget);
+        expect(find.textContaining(', Ayesha'), findsOneWidget);
       }
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();

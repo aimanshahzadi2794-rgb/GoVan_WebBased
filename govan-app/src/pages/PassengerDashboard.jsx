@@ -1,3 +1,4 @@
+import { dashboardGreeting } from "../greeting";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import StatusPill from "../components/StatusPill.jsx";
@@ -81,7 +82,7 @@ export default function PassengerDashboard({ user }) {
       <div className="passenger-hero">
   <div className="hero-row">
     <div>
-      <h2>Welcome, {user.name}</h2>
+      <h2>{dashboardGreeting(user.name)}</h2>
       <p className="hero-sub">Here&apos;s what&apos;s moving on your routes today.</p>
     </div>
   </div>

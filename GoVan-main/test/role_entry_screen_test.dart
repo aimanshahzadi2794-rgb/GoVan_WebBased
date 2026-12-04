@@ -1,3 +1,4 @@
+import 'package:smarttransportcoordinationsystem/features/shared/role_home_screen.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +39,19 @@ Response<dynamic> _response(String path, dynamic data) => Response(
 Widget app(AuthService auth) => MaterialApp(home: RoleEntryScreen(auth: auth));
 
 void main() {
+  test('dashboard greetings follow local time and current profile', () {
+    expect(
+      dashboardGreeting('  Amina   Ali', DateTime(2026, 1, 1, 11)),
+      'Good morning, Amina',
+    );
+    expect(
+      dashboardGreeting('Bilal\tKhan', DateTime(2026, 1, 1, 12)),
+      'Good afternoon, Bilal',
+    );
+    expect(dashboardGreeting('   ', DateTime(2026, 1, 1, 17)), 'Good evening');
+    expect(dashboardGreeting(null, DateTime(2026, 1, 1)), 'Good morning');
+  });
+
   testWidgets('welcome screen navigates to the current sign-in form', (
     tester,
   ) async {

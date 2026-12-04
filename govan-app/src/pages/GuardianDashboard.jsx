@@ -1,3 +1,4 @@
+import { dashboardGreeting } from "../greeting";
 import TransportDiscovery from "../components/TransportDiscovery.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
@@ -31,7 +32,7 @@ export default function GuardianDashboard({ user }) {
     <div className="container">
       <TransportDiscovery passengers={passengers} />
       <div className="passenger-hero">
-        <h2>Welcome, {user.name}</h2>
+        <h2>{dashboardGreeting(user.name)}</h2>
         <p className="hero-sub">Your children and dependents linked to GoVan.</p>
       </div>
       <div className="card">

@@ -35,7 +35,9 @@ async function handle(res) {
     } catch (e) {
       // response had no JSON body; keep statusText
     }
-    throw new Error(formatDetail(detail, res.statusText));
+    const error = new Error(formatDetail(detail, res.statusText));
+    error.status = res.status;
+    throw error;
   }
   if (res.status === 204) return null;
   return res.json();
