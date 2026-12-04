@@ -20,6 +20,8 @@ def _signup_verified_driver(client, monkeypatch, email="driver@example.com"):
     assert verified.status_code == 200
     login = client.post("/auth/login", data={"username": email, "password": "long-pass-123"})
     assert login.status_code == 200
+    assert login.json()["user"]["role"] == "driver"
+    assert login.json()["user"]["organization_id"] is None
     return {"Authorization": f"Bearer {login.json()['access_token']}"}, delivered
 
 

@@ -174,15 +174,8 @@ class AuthService {
     required String name,
     required String email,
     required String password,
-    required String role,
     required int organizationId,
   }) async {
-    if (destinationForRole(role) == null) {
-      throw ApiFailure(
-        'Selected account role is not available in the mobile app.',
-        statusCode: 400,
-      );
-    }
     await api.request(
       '/auth/member-signup',
       method: 'POST',
@@ -190,7 +183,7 @@ class AuthService {
         'name': name,
         'email': email,
         'password': password,
-        'role': role,
+        'role': 'passenger',
         'organization_id': organizationId,
       },
     );

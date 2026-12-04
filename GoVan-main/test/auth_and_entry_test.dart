@@ -64,7 +64,7 @@ void main() {
               'id': 31,
               'name': 'Sara Ali',
               'email': 'sara@school.edu',
-              'role': 'guardian',
+              'role': 'passenger',
               'organization_id': 22,
               'created_at': '2026-12-03T10:00:00Z',
             },
@@ -78,7 +78,6 @@ void main() {
         name: 'Sara Ali',
         email: 'sara@school.edu',
         password: 'Password123',
-        role: 'guardian',
         organizationId: 22,
       );
 
@@ -91,7 +90,7 @@ void main() {
         'name': 'Sara Ali',
         'email': 'sara@school.edu',
         'password': 'Password123',
-        'role': 'guardian',
+        'role': 'passenger',
         'organization_id': 22,
       });
     },
@@ -111,7 +110,6 @@ void main() {
           name: 'Sara Ali',
           email: 'sara@school.edu',
           password: 'Password123',
-          role: 'passenger',
           organizationId: 22,
         ),
         throwsA(
@@ -163,13 +161,11 @@ void main() {
 
     expect(find.text('Create your account.'), findsOneWidget);
     expect(find.text('Parent / Guardian'), findsOneWidget);
-    await tester.tap(find.text('Join an organization'));
+    await tester.tap(find.text('Student'));
     await tester.pumpAndSettle();
-    expect(find.text('I am a'), findsOneWidget);
-
-    // Select Guardian role
-    await tester.tap(find.text('Guardian'));
-    await tester.pumpAndSettle();
+    expect(find.text('Student institutional onboarding'), findsOneWidget);
+    expect(find.text('Guardian'), findsNothing);
+    expect(find.text('Driver'), findsNothing);
 
     // Submit empty form -> validation messages
     final submitBtn = find.widgetWithText(

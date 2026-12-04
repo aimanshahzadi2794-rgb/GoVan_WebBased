@@ -71,15 +71,17 @@ void main() {
   });
 
   testWidgets(
-    'signup presents organization member roles and approval request',
+    'signup keeps organization selection in the student institutional flow',
     (tester) async {
+      final calls = <(String, Object?)>[];
       final auth = _auth((path, method, data, form) async {
+        calls.add((path, data));
         if (path == '/auth/organization-options') {
           return _response(path, [
             {'id': 7, 'name': 'North School'},
           ]);
         }
-        throw ApiFailure('Unavailable');
+        return _response(path, {'message': 'Request submitted.'});
       });
       await tester.pumpWidget(app(auth));
       await tester.ensureVisible(find.text('Create account'));
@@ -90,10 +92,92 @@ void main() {
       expect(find.text('Organization'), findsNothing);
       await tester.tap(find.text('Student'));
       await tester.pumpAndSettle();
-      expect(find.text('Guardian'), findsOneWidget);
-      expect(find.text('Driver'), findsOneWidget);
+      expect(find.text('Student institutional onboarding'), findsOneWidget);
+      expect(find.text('Guardian'), findsNothing);
+      expect(find.text('Driver'), findsNothing);
+      expect(find.text('Organization'), findsOneWidget);
       expect(find.text('Request to join organization'), findsOneWidget);
       expect(find.text('Open demo workspace'), findsNothing);
+
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Student One');
+      await tester.enterText(fields.at(1), 'student@example.test');
+      await tester.enterText(fields.at(2), 'secure-password-123');
+      await tester.enterText(fields.at(3), 'secure-password-123');
+      await tester.ensureVisible(find.text('Request to join organization'));
+      await tester.tap(find.text('Request to join organization'));
+      await tester.pumpAndSettle();
+      expect(calls.last.$1, '/auth/member-signup');
+      expect(calls.last.$2, {
+        'name': 'Student One',
+        'email': 'student@example.test',
+        'password': 'secure-password-123',
+        'role': 'passenger',
+        'organization_id': 7,
+      });
+    },
+  );
+
+  testWidgets(
+    'independent parent registration sends no organization identifier',
+    (tester) async {
+      final calls = <(String, Object?)>[];
+      final auth = _auth((path, method, data, form) async {
+        calls.add((path, data));
+        return _response(path, {'message': 'Verification instructions sent.'});
+      });
+      await tester.pumpWidget(app(auth));
+      await tester.ensureVisible(find.text('Create account'));
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Organization'), findsNothing);
+      await tester.tap(find.text('Parent / Guardian'));
+      await tester.pumpAndSettle();
+      expect(find.text('Organization'), findsNothing);
+      expect(find.text('Organization ID'), findsNothing);
+      await tester.enterText(
+        find.byType(TextFormField).last,
+        'parent@example.test',
+      );
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(calls.single.$1, '/guardian-onboarding/request');
+      expect(calls.single.$2, {'email': 'parent@example.test'});
+    },
+  );
+
+  testWidgets(
+    'independent driver registration sends no organization identifier',
+    (tester) async {
+      final calls = <(String, Object?)>[];
+      final auth = _auth((path, method, data, form) async {
+        calls.add((path, data));
+        return _response(path, {'message': 'Verification instructions sent.'});
+      });
+      await tester.pumpWidget(app(auth));
+      await tester.ensureVisible(find.text('Create account'));
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Driver'));
+      await tester.pumpAndSettle();
+      expect(find.text('Organization'), findsNothing);
+      expect(find.text('Organization ID'), findsNothing);
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Independent Driver');
+      await tester.enterText(fields.at(1), 'driver@example.test');
+      await tester.enterText(fields.at(2), 'secure-password-123');
+      await tester.enterText(fields.at(3), '+923001234567');
+      await tester.ensureVisible(find.text('Continue'));
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(calls.single.$1, '/driver-onboarding/register');
+      expect(calls.single.$2, {
+        'name': 'Independent Driver',
+        'email': 'driver@example.test',
+        'password': 'secure-password-123',
+        'phone': '+923001234567',
+      });
     },
   );
 

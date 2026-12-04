@@ -79,7 +79,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5180,http://127.0.0.1:5180"
+_default_origins = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:5180,http://127.0.0.1:5180,http://localhost:5500,http://127.0.0.1:5500"
 allowed_origins = [
     origin.strip()
     for origin in os.getenv("GOVAN_CORS_ORIGINS", _default_origins).split(",")

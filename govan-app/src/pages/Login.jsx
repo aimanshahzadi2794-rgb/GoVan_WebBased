@@ -20,7 +20,6 @@ export default function Login({ onLoggedIn }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [role, setRole] = useState("passenger");
   const [organizations, setOrganizations] = useState([]);
   const [organizationId, setOrganizationId] = useState("");
   const [organizationsLoading, setOrganizationsLoading] = useState(false);
@@ -89,7 +88,7 @@ export default function Login({ onLoggedIn }) {
           name,
           email,
           password,
-          role,
+          role: 'passenger',
           organization_id: Number(organizationId),
         });
         setPassword("");
@@ -163,9 +162,9 @@ export default function Login({ onLoggedIn }) {
 
         {mode === "choose" ? <div className="auth-switch">
           <button onClick={() => setMode("guardian")}>Parent / Guardian</button>
-          <button onClick={() => { setRole("passenger"); setMode("register"); }}>Student</button>
+          <button onClick={() => setMode("register")}>Student</button>
           <button onClick={() => setMode("driver-register")}>Driver</button>
-          <button onClick={() => setMode("register")}>Join an organization</button>
+
           <button onClick={() => setMode("login")}>Back to sign in</button>
         </div> : <form onSubmit={submit}>
           {(mode === "guardian-complete" || mode === "register" || mode === "driver-register") && (
@@ -206,16 +205,7 @@ export default function Login({ onLoggedIn }) {
             </div>
           )}
           {mode === "driver-register" && <div className="field"><label>Phone</label><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={7} /></div>}
-          {mode === "register" && (
-            <div className="field">
-              <label>I am a...</label>
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="passenger">Passenger</option>
-                <option value="driver">Driver</option>
-                <option value="guardian">Guardian</option>
-              </select>
-            </div>
-          )}
+
 
           {mode === "register" && (
             <div className="field">

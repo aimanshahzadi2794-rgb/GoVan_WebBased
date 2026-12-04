@@ -399,7 +399,7 @@ $("#enrollForm").addEventListener("submit", async e => {
   } catch (error) {
     status.classList.add("error");
     if (location.protocol === "file:") {
-      status.textContent = "This page was opened directly from your files. Start the website server and open http://localhost:5180/ so the browser can submit the application. Do not add file:// to CORS.";
+      status.textContent = "This page was opened directly from your files. Start the website server and open http://localhost:5500/ so the browser can submit the application. Do not add file:// to CORS.";
     } else if (error instanceof TypeError || error.message === "Failed to fetch") {
       status.textContent = `Cannot reach the GoVan API at ${CONFIG.apiBaseUrl}. Make sure the backend is running and CORS allows ${location.origin}, then try again.`;
     } else {

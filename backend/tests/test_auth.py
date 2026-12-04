@@ -42,7 +42,6 @@ def _organization_admin(client):
 
 @pytest.mark.parametrize("role,email", [
     ("passenger", "passenger@govanmail.dev"),
-    ("driver", "driver@govanmail.dev"),
 ])
 def test_organization_member_signup_requires_approval_before_login(client, role, email):
     organization_id, admin_headers = _organization_admin(client)
@@ -77,6 +76,37 @@ def test_organization_member_signup_requires_approval_before_login(client, role,
     login = client.post("/auth/login", data={"username": email, "password": "Passw0rd!"})
     assert login.status_code == 200
     assert login.json()["user"]["role"] == role
+
+
+
+@pytest.mark.parametrize("role", ["driver", "guardian", "organization_admin", "fleet_manager"])
+def test_organization_member_signup_rejects_non_student_roles(client, role):
+    organization_id, _ = _organization_admin(client)
+    response = client.post("/auth/member-signup", json={
+        "name": "Non Student", "email": f"forbidden-{role}@example.com",
+        "password": "Passw0rd!", "role": role, "organization_id": organization_id,
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"][-1] == "role"
+
+
+def test_student_institutional_signup_requires_named_organization_selection(client):
+    organization_id, admin_headers = _organization_admin(client)
+    missing = client.post("/auth/member-signup", json={
+        "name": "Student One", "email": "student-missing-org@example.com",
+        "password": "Passw0rd!", "role": "passenger",
+    })
+    assert missing.status_code == 422
+    valid = client.post("/auth/member-signup", json={
+        "name": "Student One", "email": "student-approved@example.com",
+        "password": "Passw0rd!", "role": "passenger", "organization_id": organization_id,
+    })
+    assert valid.status_code == 202
+    assert valid.json()["organization_id"] == organization_id
+    assert client.post("/auth/login", data={
+        "username": "student-approved@example.com", "password": "Passw0rd!",
+    }).status_code == 403
+    assert client.get("/users/member-registration-requests", headers=admin_headers).status_code == 200
 
 
 def test_public_registration_cannot_claim_platform_admin(client):
@@ -305,3 +335,17 @@ def test_cors_allows_local_app_but_not_arbitrary_origins(client):
     denied = client.get("/health", headers={"Origin": "https://attacker.example"})
     assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert denied.headers.get("access-control-allow-origin") is None
+
+
+@pytest.mark.parametrize("origin", ["http://localhost:5500", "http://127.0.0.1:5500"])
+def test_public_website_origin_5500_can_submit_organization_enrollment(client, origin):
+    response = client.options(
+        "/organization-applications/",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == origin

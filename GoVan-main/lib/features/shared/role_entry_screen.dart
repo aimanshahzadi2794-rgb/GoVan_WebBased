@@ -6,7 +6,6 @@ import '../../app/widgets/auth/auth_scaffold.dart';
 import 'auth/forgot_password_screen.dart';
 import 'api_auth.dart';
 import 'design_system.dart';
-import 'models.dart';
 
 enum _EntryMode { welcome, login, signup }
 
@@ -22,7 +21,6 @@ class RoleEntryScreen extends StatefulWidget {
 
 class _RoleEntryScreenState extends State<RoleEntryScreen> {
   _EntryMode _mode = _EntryMode.welcome;
-  UserRole _signupRole = UserRole.student;
 
   final _name = TextEditingController();
   final _email = TextEditingController();
@@ -112,7 +110,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         name: _name.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
-        role: _apiRole(_signupRole),
         organizationId: organizationId,
       );
       if (!mounted) return;
@@ -145,18 +142,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       MobileDestination.driver => '/driver',
     }, (r) => false);
   }
-
-  String _apiRole(UserRole role) => switch (role) {
-    UserRole.student => 'passenger',
-    UserRole.guardian => 'guardian',
-    UserRole.driver => 'driver',
-  };
-
-  IconData _icon(UserRole role) => switch (role) {
-    UserRole.student => Icons.school_rounded,
-    UserRole.guardian => Icons.family_restroom_rounded,
-    UserRole.driver => Icons.directions_bus_filled_rounded,
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -376,11 +361,8 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
-  void _joinOrganization(UserRole role) {
-    setState(() {
-      _institutional = true;
-      _signupRole = role;
-    });
+  void _joinOrganization() {
+    setState(() => _institutional = true);
     _loadOrganizations();
   }
 
@@ -474,7 +456,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
             'Student',
             'Join your school or institution.',
             Icons.school_rounded,
-            () => _joinOrganization(UserRole.student),
+            _joinOrganization,
           ),
           const SizedBox(height: 10),
           _roleOption(
@@ -486,10 +468,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           TextButton(
             onPressed: () => _driverAccount(true),
             child: const Text('Verify driver email'),
-          ),
-          TextButton(
-            onPressed: () => _joinOrganization(UserRole.guardian),
-            child: const Text('Join an organization'),
           ),
         ],
       );
@@ -503,25 +481,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('I am a', style: AuthText.label),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final role in UserRole.values)
-                    _RoleChip(
-                      icon: _icon(role),
-                      label: switch (role) {
-                        UserRole.student => 'Student',
-                        UserRole.guardian => 'Guardian',
-                        UserRole.driver => 'Driver',
-                      },
-                      selected: _signupRole == role,
-                      onTap: () => setState(() => _signupRole = role),
-                    ),
-                ],
-              ),
+              Text('Student institutional onboarding', style: AuthText.label),
               const SizedBox(height: 18),
               AuthField(
                 controller: _name,
@@ -742,54 +702,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         ),
       ),
     ],
-  );
-}
-
-class _RoleChip extends StatelessWidget {
-  const _RoleChip({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(50),
-    child: AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: selected ? AuthColors.primary : Colors.white,
-        borderRadius: BorderRadius.circular(50),
-        border: Border.all(
-          color: selected ? AuthColors.primary : AuthColors.fieldBorder,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 16,
-            color: selected ? Colors.white : AuthColors.primary,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: AuthText.label.copyWith(
-              color: selected ? Colors.white : AuthColors.heading,
-            ),
-          ),
-        ],
-      ),
-    ),
   );
 }
 
