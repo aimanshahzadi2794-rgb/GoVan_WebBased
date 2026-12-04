@@ -717,6 +717,8 @@ class ActiveTripForPassengerOut(BaseModel):
     boarding_stop_name: Optional[str]
     next_stop_name: Optional[str]
     eta_minutes: Optional[int]
+    eta_method: Optional[str] = None
+    is_simulated: bool = False
     stops: List[StopOut]
 
     model_config = ConfigDict(from_attributes=True)

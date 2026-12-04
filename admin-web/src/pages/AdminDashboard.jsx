@@ -402,7 +402,8 @@ function DemoControlCenter({ selectedOrganization }) {
       <div className="demo-controls">
         <button disabled={busy} onClick={() => run("/demo/initialize", "Initialization", setStatus)}>Initialize / verify dataset</button>
         {(["start", "pause", "resume", "stop"]).map((action) => <button key={action} disabled={busy} onClick={() => run(`/demo/simulation/control/${action}`, "Simulation", setStatus)}>{action[0].toUpperCase()+action.slice(1)} GPS</button>)}
-        <button disabled={busy} onClick={() => run("/demo/cluster", "Clustering", setClusters)}>Run passenger clustering</button>
+        <button disabled={busy} onClick={() => run("/demo/cluster", "Clustering", setClusters)}>Run K-means</button>
+        <button disabled={busy} onClick={() => run("/demo/cluster?algorithm=dbscan", "DBSCAN", setClusters)}>Run DBSCAN</button>
         <button disabled={busy} onClick={() => run("/demo/compare", "Route comparison", setComparison)}>Compare / optimize routes</button>
         <button disabled={busy} onClick={() => run("/demo/schedule", "Scheduling", setSchedule)}>Run smart scheduling</button>
         {(["low", "moderate", "heavy"]).map((traffic) => <button key={traffic} disabled={busy} onClick={() => run(`/demo/traffic/${traffic}`, "Traffic scenario")}>{traffic} traffic</button>)}
@@ -418,7 +419,7 @@ function DemoControlCenter({ selectedOrganization }) {
         <tr><td>Students assigned</td><td>{comparison.original.students}</td><td>{comparison.optimized.students}</td></tr>
         <tr><td>Savings</td><td colSpan="2">{comparison.distance_saved_km} km · {comparison.time_saved_min} min</td></tr>
       </tbody></table></div><h4>Vehicle capacities and optimized stop order</h4>{comparison.assignments.map((a) => <p key={a.route}>{a.route}: {a.students}/{a.capacity} students · {a.utilization_pct}% utilized · {a.routing_source} · {a.optimized_stop_order.join(" → ")}</p>)}{comparison.constraints_violations.map((v) => <p key={v} role="alert">{v}</p>)}</div>}
-      {clusters && <div><h3>K-means passenger clusters</h3>{clusters.groups.map((g) => <p key={g.cluster}>Cluster {g.cluster}: {g.passengers.length} students ({g.passengers.slice(0, 4).join(", ")}{g.passengers.length > 4 ? "…" : ""})</p>)}</div>}
+      {clusters && <div><h3>{clusters.algorithm} passenger clusters</h3>{clusters.noise_count != null && <p>{clusters.noise_count} unclustered pickups</p>}{clusters.groups.map((g) => <p key={g.cluster}>Cluster {g.cluster}: {g.passengers.length} students ({g.passengers.slice(0, 4).join(", ")}{g.passengers.length > 4 ? "…" : ""})</p>)}</div>}
       {schedule && <div><h3>Scheduling results</h3>{schedule.scheduled_routes.map((r) => <p key={r.route}>{r.route}: {r.pickup_time}, {r.driver}, {r.vehicle}; capacity {r.capacity_ok ? "OK" : "exceeded"}; conflict {r.conflict ? "yes" : "no"}</p>)}</div>}
     </>}
   </section>;
@@ -2532,9 +2533,9 @@ function AuditTab({ users, organizationFilter, superAdmin, setError }) {
 }
 
 function AlertsTab({ alerts, onChange, setError }) {
-  async function resolve(id) {
+  async function resolve(id, action = "resolve") {
     try {
-      await api.patch(`/alerts/${id}/resolve`);
+      await api.patch(`/alerts/${id}/${action}`);
       onChange();
     } catch (err) {
       setError(err.message);
@@ -2569,7 +2570,8 @@ function AlertsTab({ alerts, onChange, setError }) {
                   <StatusPill status={a.status} />
                 </td>
                 <td>
-                  {a.status === "open" && (
+                  {a.status === "open" && <button className="secondary" onClick={() => resolve(a.id, "acknowledge")}>Acknowledge</button>}
+                  {a.status !== "resolved" && (
                     <button className="secondary" onClick={() => resolve(a.id)}>
                       Mark resolved
                     </button>

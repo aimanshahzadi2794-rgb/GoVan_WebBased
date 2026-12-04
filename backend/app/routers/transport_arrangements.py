@@ -76,7 +76,9 @@ def remaining(db, row, vehicle, start):
 @router.get("/discovery")
 def discover(pickup: str = Query("", max_length=160), destination: str = Query("", max_length=160),
              min_fare: float = Query(0, ge=0), max_fare: float = Query(100000000, ge=0),
-             seats: int = Query(1, ge=1), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+             seats: int = Query(1, ge=1),
+             service_day: Literal["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] | None = None,
+             offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
     if min_fare > max_fare:
         raise HTTPException(422, "Minimum fare exceeds maximum fare")
     rows = db.query(Listing).filter(
@@ -90,13 +92,19 @@ def discover(pickup: str = Query("", max_length=160), destination: str = Query("
             continue
         name, vehicle = provider
         free = remaining(db, row, vehicle, date.today())
-        if free >= seats:
+        if free >= seats and (service_day is None or service_day in row.service_days.split(",")):
             results.append(dict(id=row.id, title=row.title, provider_name=name, verification_status="verified",
                                 pickup=row.pickup_area, destination=row.destination_area, monthly_fare=row.monthly_fare,
                                 available_seats=free, vehicle_model=vehicle.model, vehicle_type=vehicle.vehicle_type,
                                 service_days=row.service_days.split(","), departure_time=row.departure_time,
                                 return_time=row.return_time, distance_km=row.distance_km))
-    return results
+    def rank(row):
+        exact = int(bool(pickup) and row["pickup"].casefold() == pickup.casefold())
+        exact += int(bool(destination) and row["destination"].casefold() == destination.casefold())
+        return (-exact, row["monthly_fare"], row["distance_km"], -row["available_seats"],
+                -len(row["service_days"]), row["id"])
+
+    return sorted(results, key=rank)
 
 
 class RequestTransport(BaseModel):

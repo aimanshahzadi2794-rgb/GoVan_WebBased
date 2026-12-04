@@ -18,6 +18,11 @@ class RoleHomeScreen extends StatefulWidget {
 }
 
 class _RoleHomeScreenState extends State<RoleHomeScreen> {
+  Timer? _liveTimer;
+  Timer? _gpsTimer;
+  bool _gpsSending = false;
+  bool _liveLoading = false;
+  int? _sharingTrip;
   int _tab = 0;
   bool _loading = true;
   bool _busy = false;
@@ -66,6 +71,153 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   void initState() {
     super.initState();
     unawaited(_load());
+    if (_guardian || _student) {
+      _liveTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => _refreshTracking(),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _liveTimer?.cancel();
+    _gpsTimer?.cancel();
+    super.dispose();
+  }
+
+  bool get _foreground =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  Future<void> _refreshTracking() async {
+    if (!mounted || !_foreground || _liveLoading || _loading || _user == null) {
+      return;
+    }
+    _liveLoading = true;
+    try {
+      final result = await Future.wait([
+        _get('/trips/active-for-me'),
+        _get('/notifications/'),
+      ]);
+      if (mounted) {
+        setState(() {
+          _activeTrips = _rows(result[0]);
+          _notifications = _rows(result[1]);
+        });
+      }
+    } on ApiFailure {
+      if (mounted) setState(() => _activeTrips = []);
+    } finally {
+      _liveLoading = false;
+    }
+  }
+
+  void _stopSharing() {
+    _gpsTimer?.cancel();
+    if (mounted) setState(() => _sharingTrip = null);
+  }
+
+  Future<void> _sendGps(int tripId) async {
+    if (!_foreground || _gpsSending || _sharingTrip != tripId) return;
+    _gpsSending = true;
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        timeLimit: const Duration(seconds: 8),
+      );
+      if (!mounted || !_foreground || _sharingTrip != tripId) return;
+      await _api.request(
+        '/trips/$tripId/location',
+        method: 'POST',
+        data: {
+          'lat': position.latitude,
+          'lng': position.longitude,
+          'accuracy': position.accuracy,
+        },
+      );
+    } on ApiFailure catch (error) {
+      if (!mounted) return;
+      _stopSharing();
+      _message(error.message);
+    } catch (_) {
+      if (!mounted) return;
+      _stopSharing();
+      _message('Location sharing stopped. Check device location settings.');
+    } finally {
+      _gpsSending = false;
+    }
+  }
+
+  Future<void> _openManifest(_Row trip) async {
+    final tripId = trip['id'];
+    final path = '/trips/$tripId/manifest';
+    try {
+      var rows = _rows(await _get(path));
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => StatefulBuilder(
+          builder: (context, redraw) {
+            return SafeArea(
+              child: FractionallySizedBox(
+                heightFactor: 0.75,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _section('Trip attendance'),
+                    if (rows.isEmpty) const Text('No assigned passengers.'),
+                    for (final row in rows)
+                      ListTile(
+                        title: Text(row['name'].toString()),
+                        subtitle: Text(
+                          row['attendance'].toString().replaceAll('_', ' '),
+                        ),
+                        trailing: trip['status'] != 'active'
+                            ? null
+                            : PopupMenuButton<String>(
+                                onSelected: (event) async {
+                                  try {
+                                    await _api.request(
+                                      '/trips/$tripId/attendance/${row['passenger_id']}/$event',
+                                      method: 'POST',
+                                    );
+                                    final refreshed = _rows(await _get(path));
+                                    if (context.mounted) {
+                                      redraw(() => rows = refreshed);
+                                    }
+                                  } on ApiFailure catch (error) {
+                                    if (mounted) _message(error.message);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (row['attendance'] == 'waiting') ...[
+                                    const PopupMenuItem(
+                                      value: 'picked_up',
+                                      child: Text('Picked up'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: 'absent',
+                                      child: Text('Absent'),
+                                    ),
+                                  ],
+                                  if (row['attendance'] == 'picked_up')
+                                    const PopupMenuItem(
+                                      value: 'dropped_off',
+                                      child: Text('Dropped off'),
+                                    ),
+                                ],
+                              ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } on ApiFailure catch (error) {
+      if (mounted) _message(error.message);
+    }
   }
 
   Future<dynamic> _get(String path) async => (await _api.request(path)).data;
@@ -138,7 +290,8 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         method: 'POST',
         data: const {},
       );
-      await _load();
+      if (action == 'end') _stopSharing();
+      if (mounted) await _load();
     } on ApiFailure catch (e) {
       _message(e.message);
     } finally {
@@ -157,14 +310,20 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           permission == LocationPermission.deniedForever) {
         throw ApiFailure('Allow location access to share your trip location.');
       }
-      final p = await Geolocator.getCurrentPosition();
-      await _api.request(
-        '/trips/${trip['id']}/location',
-        method: 'POST',
-        data: {'lat': p.latitude, 'lng': p.longitude, 'accuracy': p.accuracy},
+      if (!mounted) return;
+      final tripId = trip['id'] as int;
+      if (_sharingTrip == tripId) {
+        _stopSharing();
+        return;
+      }
+      _gpsTimer?.cancel();
+      setState(() => _sharingTrip = tripId);
+      _gpsTimer = Timer.periodic(
+        const Duration(seconds: 10),
+        (_) => _sendGps(tripId),
       );
-      await _load();
-      _message('Live location shared.');
+      unawaited(_sendGps(tripId));
+      _message('Sharing location while GoVan is open.');
     } on ApiFailure catch (e) {
       _message(e.message);
     } catch (_) {
@@ -178,7 +337,9 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     setState(() => _busy = true);
     try {
       final data = <String, dynamic>{};
-      final trip = _trips.where((x) => x['status'] == 'active').firstOrNull;
+      final trip = (_student ? _activeTrips : _trips)
+          .where((x) => x['status'] == 'active')
+          .firstOrNull;
       if (trip != null) data['trip_id'] = trip['id'];
       try {
         final p = await Geolocator.getCurrentPosition();
@@ -187,7 +348,9 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       } catch (_) {}
       await _api.request('/alerts/', method: 'POST', data: data);
       await _load();
-      _message('Safety alert sent.');
+      _message(
+        'SOS sent to GoVan. Contact local emergency services if needed.',
+      );
     } on ApiFailure catch (e) {
       _message(e.message);
     } finally {
@@ -304,7 +467,13 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           _activeTrips,
           _tripTitle,
           _tripDetail,
-        );
+        ).followedBy([
+          ..._activeTrips.map(_guardianLiveTripCard),
+          OutlinedButton(
+            onPressed: _busy ? null : _sendSos,
+            child: const Text('Send in-app SOS'),
+          ),
+        ]).toList();
       }
       return [
         StudentTransportPanel(api: _api),
@@ -776,7 +945,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
               ),
               if (trip['eta_minutes'] != null)
                 Text(
-                  '${trip['eta_minutes']} min',
+                  '${trip['eta_minutes']} min estimate',
                   style: const TextStyle(
                     color: GoVanColors.teal,
                     fontWeight: FontWeight.w800,
@@ -784,6 +953,8 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
                 ),
             ],
           ),
+          if (trip['is_simulated'] == true)
+            const Text('Simulated vehicle location'),
           if (trip['last_location_at'] != null)
             Padding(
               padding: const EdgeInsets.only(top: 5),
@@ -1300,14 +1471,25 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       }
       if (status == 'active') {
         trailing = PopupMenuButton<String>(
-          onSelected: (value) =>
-              value == 'end' ? _tripAction(row, 'end') : _shareLocation(row),
-          itemBuilder: (_) => const [
+          onSelected: (value) => switch (value) {
+            'end' => _tripAction(row, 'end'),
+            'manifest' => _openManifest(row),
+            _ => _shareLocation(row),
+          },
+          itemBuilder: (_) => [
             PopupMenuItem(
               value: 'location',
-              child: Text('Share live location'),
+              child: Text(
+                _sharingTrip == row['id']
+                    ? 'Stop sharing location'
+                    : 'Share live location',
+              ),
             ),
-            PopupMenuItem(value: 'end', child: Text('Complete trip')),
+            const PopupMenuItem(
+              value: 'manifest',
+              child: Text('Trip attendance'),
+            ),
+            const PopupMenuItem(value: 'end', child: Text('Complete trip')),
           ],
         );
       }

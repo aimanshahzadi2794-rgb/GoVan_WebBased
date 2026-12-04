@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
+import os
+from statistics import median
 from types import SimpleNamespace
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, text
 from sqlalchemy.orm import Session, joinedload
 
 from .. import models, schemas
@@ -49,6 +51,55 @@ def _trip_response(trip: models.Trip):
     }
 
 
+def _recurring_manifest(trip, db, passenger_ids=None):
+    if not trip.service_date or not trip.route.vehicle_id or trip.is_simulated:
+        return []
+    # Free-text requests match only unambiguous, ordered named stops on a single
+    # non-simulated vehicle run for that date. Never infer an assignment from GPS.
+    peers = db.query(models.Trip.id).join(models.Route).filter(
+        models.Route.vehicle_id == trip.route.vehicle_id,
+        models.Trip.service_date == trip.service_date,
+        models.Trip.is_simulated.is_(False),
+    ).limit(2).all()
+    if len(peers) != 1:
+        return []
+    listing = models.ProviderServiceListing
+    arrangement = models.TransportArrangement
+    query = db.query(arrangement, listing, models.User).join(
+        listing, listing.id == arrangement.listing_id
+    ).join(models.User, models.User.id == arrangement.passenger_id).filter(
+        arrangement.status == "accepted", arrangement.start_date <= trip.service_date,
+        listing.vehicle_id == trip.route.vehicle_id,
+        models.User.is_active.is_(True), models.User.role == models.UserRole.passenger,
+    )
+    if trip.route.organization_id is None:
+        query = query.filter(listing.owner_user_id == trip.driver_id)
+    else:
+        query = query.filter(listing.organization_id == trip.route.organization_id)
+    if passenger_ids is not None:
+        query = query.filter(arrangement.passenger_id.in_(passenger_ids))
+    weekday = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[trip.service_date.weekday()]
+    result = []
+    for row, offer, passenger in query:
+        if weekday not in offer.service_days.split(","):
+            continue
+        pickup = [stop for stop in trip.route.stops if stop.name.strip().casefold() == row.pickup.strip().casefold()]
+        drop = [stop for stop in trip.route.stops if stop.name.strip().casefold() == row.destination.strip().casefold()]
+        if len(pickup) == len(drop) == 1 and pickup[0].sequence < drop[0].sequence:
+            result.append(SimpleNamespace(passenger_id=passenger.id, passenger=passenger,
+                boarding_stop=pickup[0], boarding_stop_id=pickup[0].id, dropoff_stop_id=drop[0].id))
+    return result
+
+
+def _manifest(trip, db):
+    rows = db.query(models.Booking).filter(
+        models.Booking.trip_id == trip.id, models.Booking.service_date == trip.service_date,
+        models.Booking.status.in_(["confirmed", "completed"]),
+        models.Booking.is_synthetic.is_(False),
+    ).order_by(models.Booking.id).all() if trip.service_date else []
+    return {row.passenger_id: row for row in [*_recurring_manifest(trip, db), *rows]}
+
+
 def _ensure_trip_read_access(trip: models.Trip, user: models.User, db: Session):
     if user.role == models.UserRole.super_admin:
         return
@@ -82,7 +133,7 @@ def _ensure_trip_read_access(trip: models.Trip, user: models.User, db: Session):
         models.Booking.service_date == trip.service_date,
         models.Booking.status.in_(["confirmed", "completed"]),
     ).first()
-    if allocated_booking is None:
+    if allocated_booking is None and not _recurring_manifest(trip, db, student_ids):
         raise HTTPException(status_code=404, detail="Trip not found")
 
 
@@ -145,6 +196,21 @@ def list_trips(
         raise HTTPException(status_code=403, detail="Role is not permitted to view trips")
     trips = q.order_by(models.Trip.id.desc()).offset(offset).limit(limit).all()
     return [_trip_response(trip) for trip in trips]
+
+
+def _historical_route_speed(db, route):
+    history = db.query(models.Trip.started_at, models.Trip.ended_at).filter(
+        models.Trip.route_id == route.id, models.Trip.status == "completed",
+        models.Trip.is_simulated.is_(False), models.Trip.started_at.is_not(None), models.Trip.ended_at.is_not(None),
+    ).order_by(models.Trip.id.desc()).limit(20).all()
+    stops = sorted(route.stops, key=lambda stop: stop.sequence)
+    distance = sum(haversine_distance_km(a.lat, a.lng, b.lat, b.lng) for a, b in zip(stops, stops[1:]))
+    if distance <= 0:
+        return None
+    speeds = [distance * 3600 / elapsed for start, end in history
+              if (elapsed := (end - start).total_seconds()) >= 120]
+    plausible = [speed for speed in speeds if 5 <= speed <= 90]
+    return median(plausible) if len(plausible) >= 5 else None
 
 
 @router.get(
@@ -218,6 +284,12 @@ def active_trips_for_passenger(
         .all()
     )
 
+    recurring_trips = db.query(models.Trip).filter(
+        models.Trip.status == "active", models.Trip.service_date.is_not(None)
+    ).order_by(models.Trip.id.desc()).all()
+    rows.extend((trip, row) for trip in recurring_trips
+                for row in _recurring_manifest(trip, db, passenger_ids))
+
     trip_ids = {trip.id for trip, _ in rows}
     events_by_trip = {}
     if trip_ids:
@@ -229,6 +301,7 @@ def active_trips_for_passenger(
 
     result = []
     seen_trip_passengers = set()
+    speeds = {}
     for trip, booking in rows:
         trip_passenger_key = (trip.id, booking.passenger_id)
         if trip_passenger_key in seen_trip_passengers:
@@ -258,16 +331,27 @@ def active_trips_for_passenger(
             and booking.boarding_stop_id in stop_events
         )
         eta_minutes = None
+        eta_method = None
         if (
             boarding_stop is not None
             and not boarding_stop_reached
             and trip.last_lat is not None
             and trip.last_lng is not None
         ):
-            _, eta_minutes, _, _, _, _ = route_metrics([
-                SimpleNamespace(lat=trip.last_lat, lng=trip.last_lng),
-                boarding_stop,
-            ])
+            if trip.route_id not in speeds:
+                speeds[trip.route_id] = _historical_route_speed(db, trip.route)
+            speed = speeds[trip.route_id]
+            if speed is not None:
+                distance = haversine_distance_km(trip.last_lat, trip.last_lng, boarding_stop.lat, boarding_stop.lng)
+                eta_minutes = round(60 * distance / speed)
+                eta_method = "historical median speed estimate"
+            else:
+                _, eta_minutes, _, _, _, _ = route_metrics([
+                    SimpleNamespace(lat=trip.last_lat, lng=trip.last_lng),
+                    boarding_stop,
+                ])
+                eta_method = "routing estimate"
+
 
         result.append({
             "id": trip.id,
@@ -287,6 +371,8 @@ def active_trips_for_passenger(
             "boarding_stop_name": boarding_stop.name if boarding_stop else None,
             "next_stop_name": next_stop.name if next_stop else None,
             "eta_minutes": eta_minutes,
+            "eta_method": eta_method,
+            "is_simulated": trip.is_simulated,
             "stops": stops,
         })
     return result
@@ -409,16 +495,8 @@ def update_location(
     ))
 
     notify_if_trip_delayed(db, trip, recorded_at)
-    approaching_bookings = []
-    if trip.service_date is not None:
-        approaching_bookings = db.query(models.Booking).filter(
-            models.Booking.trip_id == trip.id,
-            models.Booking.service_date == trip.service_date,
-            models.Booking.service_date.is_not(None),
-            models.Booking.status == "confirmed",
-            models.Booking.is_synthetic.is_(False),
-            models.Booking.boarding_stop_id.is_not(None),
-        ).all()
+    approaching_bookings = [row for row in _manifest(trip, db).values()
+                             if row.boarding_stop_id is not None]
     boarding_stop_ids = {booking.boarding_stop_id for booking in approaching_bookings}
     for stop in trip.route.stops:
         if stop.id not in boarding_stop_ids:
@@ -437,6 +515,30 @@ def update_location(
                     event_type="vehicle_approaching",
                     trip_id=trip.id,
                 )
+
+    from ..tracking_intelligence import route_offset_km
+    offset = route_offset_km(payload.lat, payload.lng, trip.route.stops)
+    try:
+        threshold = max(0.05, float(os.getenv("GOVAN_ROUTE_DEVIATION_KM", "1.0")))
+    except ValueError:
+        threshold = 1.0
+    if not trip.is_simulated and offset is not None and offset > threshold:
+        recent = db.query(models.ActivityLog.id).filter_by(
+            action="trip.route_deviation", entity_type="trip", entity_id=trip.id
+        ).first()
+        if not recent:
+            log_activity(db, driver, "trip.route_deviation", "trip", trip.id,
+                         organization_id=trip.route.organization_id, details={"offset_km": round(offset, 2)})
+            from ..notification_service import notify_users
+            managers = [uid for (uid,) in db.query(models.User.id).filter(
+                models.User.is_active.is_(True), or_(
+                    models.User.role == models.UserRole.super_admin,
+                    and_(models.User.organization_id == trip.route.organization_id,
+                         models.User.role.in_([models.UserRole.organization_admin, models.UserRole.fleet_manager])),
+                )).all()]
+            notify_users(db, managers, event_key=f"trip:{trip.id}:deviation",
+                         title="Possible route deviation", message=f"{trip.route.name} moved outside its stop corridor.",
+                         event_type="route_deviation", trip_id=trip.id)
 
     open_events = db.query(models.TripStopEvent).filter(
         models.TripStopEvent.trip_id == trip.id,
@@ -459,6 +561,61 @@ def update_location(
     db.commit()
     db.refresh(trip)
     return trip
+
+
+def _attendance_events(db, trip_id):
+    return db.query(models.ActivityLog).filter(
+        models.ActivityLog.entity_type == "trip_attendance",
+        models.ActivityLog.entity_id == trip_id,
+    ).order_by(models.ActivityLog.id).all()
+
+
+@router.get("/{trip_id}/manifest")
+def trip_manifest(trip_id: int, db: Session = Depends(get_db),
+                  user: models.User = Depends(require_role("driver", "fleet_manager", "organization_admin", "super_admin"))):
+    trip = db.get(models.Trip, trip_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    _ensure_trip_read_access(trip, user, db)
+    states = {event.details["passenger_id"]: event.action for event in _attendance_events(db, trip_id)}
+    return [{"passenger_id": row.passenger_id, "name": row.passenger.name,
+             "pickup_stop_id": row.boarding_stop_id, "dropoff_stop_id": row.dropoff_stop_id,
+             "attendance": states.get(row.passenger_id, "waiting")}
+            for row in _manifest(trip, db).values()]
+
+
+@router.post("/{trip_id}/attendance/{passenger_id}/{event}")
+def mark_attendance(trip_id: int, passenger_id: int, event: str, db: Session = Depends(get_db),
+                    driver: models.User = Depends(require_role("driver"))):
+    if event not in {"picked_up", "dropped_off", "absent"}:
+        raise HTTPException(422, "Invalid attendance event")
+    if db.get_bind().dialect.name == "sqlite":
+        db.rollback()
+        db.execute(text("BEGIN IMMEDIATE"))
+    trip = _get_own_trip(trip_id, driver, db)
+    if trip.status != "active":
+        raise HTTPException(409, "Trip is not active")
+    if passenger_id not in _manifest(trip, db):
+        raise HTTPException(404, "Passenger is not assigned to this trip")
+    prior = [entry.action for entry in _attendance_events(db, trip_id)
+             if entry.details["passenger_id"] == passenger_id]
+    if prior and prior[-1] == event:
+        return {"attendance": event}
+    allowed = {"picked_up", "absent"} if not prior else (
+        {"dropped_off"} if prior[-1] == "picked_up" else set())
+    if event not in allowed:
+        raise HTTPException(409, "Attendance transition is not permitted")
+    log_activity(db, driver, event, "trip_attendance", trip_id,
+                 organization_id=trip.route.organization_id, details={"passenger_id": passenger_id})
+    if event != "absent":
+        notify_passenger_and_guardians(
+            db, passenger_id, event_key=f"trip:{trip_id}:attendance:{passenger_id}:{event}",
+            title="Passenger picked up" if event == "picked_up" else "Passenger dropped off",
+            message=f"Attendance recorded on {trip.route.name}.",
+            event_type=event, trip_id=trip_id,
+        )
+    db.commit()
+    return {"attendance": event}
 
 
 @router.get("/{trip_id}/path", response_model=List[schemas.TripLocationOut], summary="Get a bounded trip GPS path")

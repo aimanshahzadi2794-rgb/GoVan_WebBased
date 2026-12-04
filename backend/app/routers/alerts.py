@@ -12,6 +12,7 @@ from ..deps import (
     require_role,
     get_current_user,
 )
+from .trips import _recurring_manifest
 from ..notification_service import (
     notify_passenger_and_guardians,
     notify_trip_audience,
@@ -58,7 +59,8 @@ def raise_alert(
         trip = db.get(models.Trip, payload.trip_id)
         if not trip or trip.status != "active":
             raise HTTPException(status_code=400, detail="SOS trip must be active")
-        if user.organization_id != trip.route.organization_id:
+        recurring = _recurring_manifest(trip, db, [user.id]) if user.role == models.UserRole.passenger else []
+        if user.organization_id != trip.route.organization_id and not recurring:
             raise HTTPException(status_code=404, detail="Trip not found")
         if user.role == models.UserRole.driver and trip.driver_id != user.id:
             raise HTTPException(status_code=403, detail="You can only raise an SOS for your own trip")
@@ -73,7 +75,7 @@ def raise_alert(
                 models.Booking.status == "confirmed",
                 models.Booking.is_synthetic.is_(False),
             ).first()
-            if not booking:
+            if not booking and not recurring:
                 raise HTTPException(status_code=403, detail="You are not booked on this trip")
 
     alert = models.EmergencyAlert(raised_by_id=user.id, **payload.model_dump())
@@ -91,6 +93,16 @@ def raise_alert(
             include_driver=True,
             alert_id=alert.id,
         )
+    if trip:
+        dated_children = {pid for (pid,) in db.query(models.Booking.passenger_id).filter_by(
+            trip_id=trip.id, service_date=trip.service_date, status="confirmed", is_synthetic=False)}
+        for row in _recurring_manifest(trip, db):
+            if row.passenger_id not in dated_children:
+                notify_passenger_and_guardians(
+                    db, row.passenger_id, event_key=f"alert:{alert.id}:recurring:{row.passenger_id}",
+                    title="SOS emergency alert", message=f"An SOS alert was raised for {trip.route.name}.",
+                    event_type="sos", trip_id=trip.id, alert_id=alert.id,
+                )
     if user.role == models.UserRole.passenger and trip is None:
         notify_passenger_and_guardians(
             db,
@@ -129,6 +141,21 @@ def raise_alert(
         alert_id=alert.id,
     )
     db.commit()
+    return alert
+
+
+@router.patch("/{alert_id}/acknowledge", response_model=schemas.AlertOut)
+def acknowledge_alert(alert_id: int, db: Session = Depends(get_db),
+                      admin: models.User = Depends(require_organization_manager())):
+    alert = db.get(models.EmergencyAlert, alert_id)
+    if not alert:
+        raise HTTPException(404, "Alert not found")
+    ensure_organization_access(admin, alert.trip.route.organization_id if alert.trip else alert.raised_by.organization_id)
+    if alert.status == "resolved":
+        raise HTTPException(409, "Alert is already resolved")
+    db.query(models.EmergencyAlert).filter_by(id=alert_id, status="open").update({"status": "acknowledged"})
+    db.commit()
+    db.refresh(alert)
     return alert
 
 

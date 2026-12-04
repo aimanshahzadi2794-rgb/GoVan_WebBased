@@ -5,6 +5,8 @@ import math
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..tracking_intelligence import dbscan, optimize_route
+
 from .. import models
 from ..auth import hash_password
 from ..database import get_db
@@ -229,10 +231,22 @@ def _routes_and_bookings(db, org):
 
 
 @router.post("/cluster")
-def cluster(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+def cluster(algorithm: str = "kmeans", db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
     org = _demo_org(db); _guard_demo(user, org)
     points = [(s, b) for data in _routes_and_bookings(db, org) for b in data["bookings"]
               for s in [b.boarding_stop] if s]
+    if algorithm not in {"kmeans", "dbscan"}:
+        raise HTTPException(422, "Unsupported clustering algorithm")
+    if algorithm == "dbscan":
+        labels = dbscan([(stop.lat, stop.lng) for stop, _ in points], 0.6, 2)
+        groups = []
+        for label in sorted(set(labels) - {-1}):
+            members = [(stop, booking) for (stop, booking), assigned in zip(points, labels) if assigned == label]
+            groups.append({"cluster": label + 1, "passengers": [b.passenger.name for _, b in members],
+                           "center": [sum(s.lat for s, _ in members) / len(members),
+                                      sum(s.lng for s, _ in members) / len(members)]})
+        return {"algorithm": "DBSCAN", "passengers_clustered": len(points) - labels.count(-1),
+                "noise_count": labels.count(-1), "groups": groups}
     # Deterministic K-means (k=3) on pickup coordinates, with actual assignment output.
     k = min(3, len(points)); centers = [points[round(i*(len(points)-1)/max(1, k-1))][0] for i in range(k)]
     labels = []
@@ -273,12 +287,35 @@ def compare(db: Session = Depends(get_db), user: models.User = Depends(require_o
             ordered.append(d["stops"][-1])
         else:
             ordered = d["stops"]
+        optimizer = "nearest-neighbor heuristic"
+        if d["stops"] and any(b.dropoff_stop_id and b.dropoff_stop_id != d["stops"][-1].id for b in d["bookings"]):
+            ordered = d["stops"]
+            optimizer = "unchanged (intermediate drop-off precedence)"
+        elif vehicle and count > vehicle.capacity:
+            ordered = d["stops"]
+            optimizer = "unchanged (infeasible capacity)"
+        if vehicle and len(d["stops"]) >= 2 and all(
+            not b.dropoff_stop_id or b.dropoff_stop_id == d["stops"][-1].id for b in d["bookings"]
+        ):
+            try:
+                solved = optimize_route(d["stops"], [
+                    sum(b.boarding_stop_id == stop.id for b in d["bookings"])
+                    for stop in d["stops"]
+                ], vehicle.capacity)
+            except ImportError:
+                solved = None
+            if solved is not None:
+                ordered = solved
+                optimizer = "OR-Tools capacity-constrained route"
+            elif count > vehicle.capacity:
+                ordered = d["stops"]
+                optimizer = "unchanged (infeasible capacity)"
         distance, duration, _, source, _, _ = route_metrics(ordered)
         optimized_distance += distance; optimized_duration += duration
         assignments.append({"route": d["route"].name, "students": count,
                             "capacity": vehicle.capacity if vehicle else 0,
                             "utilization_pct": round(100*count/vehicle.capacity, 1) if vehicle and vehicle.capacity else 0,
-                            "optimized_stop_order": [s.name for s in ordered], "routing_source": source})
+                            "optimized_stop_order": [s.name for s in ordered], "routing_source": source, "optimizer": optimizer})
     return {"original": {"distance_km": original_distance, "duration_min": original_duration,
                           "vehicles": len(data), "students": sum(len(d["bookings"]) for d in data)},
             "optimized": {"distance_km": optimized_distance, "duration_min": optimized_duration,
