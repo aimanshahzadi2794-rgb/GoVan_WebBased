@@ -10,7 +10,8 @@ export default function Login({ onLoggedIn }) {
     const params = new URLSearchParams(window.location.search);
     if (params.has("reset_token")) return "reset";
     if (params.has("driver_token")) return "driver-verify";
-    return params.get("mode") === "register" ? "register" : "login";
+    const requestedMode = params.get("mode");
+    return ["register", "driver-register"].includes(requestedMode) ? requestedMode : "login";
   });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");

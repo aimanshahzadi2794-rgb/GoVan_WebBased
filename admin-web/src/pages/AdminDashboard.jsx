@@ -1,3 +1,4 @@
+import ListingEditor from "../components/ListingEditor.jsx";
 import TransportArrangements from "../components/TransportArrangements.jsx";
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -292,7 +293,7 @@ export default function AdminDashboard({ user }) {
       )}
       {tab === "Users" && (!superAdmin || hasOrganizationFilter) && <UsersTab key={`users-${organizationFilter}`} users={filteredUsers} organizations={scopedOrganizations} organizationAdminRequests={filteredOrganizationAdminRequests} memberRegistrationRequests={memberRegistrationRequests} currentUser={user} organizationFilter={organizationFilter} onChange={refreshAll} setError={setError} />}
       {superAdmin && tab === "Organizations" && <OrganizationsTab organizations={organizations} applications={organizationApplications} onChange={refreshAll} setError={setError} />}
-      {superAdmin && tab === "Driver Reviews" && <DriverReviewsTab setError={setError} />}
+      {superAdmin && tab === "Driver Reviews" && <><DriverReviewsTab setError={setError} /><SupportInbox setError={setError} /></>}
       {!superAdmin && tab === "Driver Memberships" && user.organization_id && <DriverMembershipsTab organizationId={user.organization_id} setError={setError} />}
       {!superAdmin && tab === "Service Listings" && user.organization_id && <><ProviderServiceListingsTab setError={setError} /><TransportArrangements /></>}
       {tab === "Alerts" && (!superAdmin || hasOrganizationFilter) && <AlertsTab alerts={filteredAlerts} onChange={refreshAll} setError={setError} />}
@@ -2140,6 +2141,12 @@ function RoutesTab({ routes, vehicles, trips, organizations, selectedOrganizatio
 function TripsTab({ trips, routes, drivers, onChange, setError }) {
   const [routeId, setRouteId] = useState("");
   const [driverId, setDriverId] = useState("");
+  const [manifest, setManifest] = useState(null);
+
+  async function loadManifest(tripId) {
+    try { setManifest({ tripId, rows: await api.get(`/trips/${tripId}/manifest`) }); }
+    catch (error) { setError(error.message); }
+  }
 
   async function schedule(e) {
     e.preventDefault();
@@ -2180,6 +2187,12 @@ function TripsTab({ trips, routes, drivers, onChange, setError }) {
       </form>
 
       <TripPathViewer trips={trips} routes={routes} setError={setError} />
+      {manifest && <section className="card"><h3>Trip {manifest.tripId} attendance</h3>
+        <button onClick={() => loadManifest(manifest.tripId)}>Refresh attendance</button>
+        <button onClick={() => setManifest(null)}>Close</button>
+        {manifest.rows.length === 0 && <p>No assigned passengers.</p>}
+        <ul>{manifest.rows.map((row) => <li key={row.passenger_id}>{row.name} · {row.attendance.replaceAll("_", " ")}</li>)}</ul>
+      </section>}
 
       {trips.some((t) => t.status === "active" && t.last_lat) && (
         <div style={{ marginBottom: 18 }}>
@@ -2239,6 +2252,8 @@ function TripsTab({ trips, routes, drivers, onChange, setError }) {
                 </td>
                 <td>
                   <LocationLabel lat={t.last_lat} lng={t.last_lng} />
+                  <div>{t.last_location_at ? `${Date.now() - Date.parse(t.last_location_at) > 30000 ? "Stale GPS" : "Last update"} · ${new Date(t.last_location_at).toLocaleString()}` : "GPS unavailable"}{t.is_simulated && " · Simulated"}</div>
+                  <button className="secondary" onClick={() => loadManifest(t.id)}>Passenger manifest</button>
                   {t.last_accuracy != null && (
                     <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
                       ±{Math.round(t.last_accuracy)}m accuracy
@@ -2638,6 +2653,23 @@ function ProviderServiceListingsTab({ setError }) {
   async function toggle(row) { setBusy(true); try { await api.setProviderListingStatus(row.id, row.status === "active" ? "inactive" : "active"); setError(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
   return <section className="card"><div className="section-header"><div><h2>Organization service listings</h2><p>Create draft routes from this organization&apos;s verified fleet vehicles. Monthly fare recommendations are advisory.</p></div><button className="secondary" onClick={refresh}>Refresh</button></div>
     <form className="driver-profile-form" onSubmit={create}><div className="grid-2"><label>Listing title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label><label>Vehicle<select value={form.vehicle_id} onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })} required><option value="">Select fleet vehicle</option>{vehicles.map((v) => <option value={v.id} key={v.id}>{v.plate_number} · {v.model}</option>)}</select></label><label>Pickup area<input value={form.pickup_area} onChange={(e) => setForm({ ...form, pickup_area: e.target.value })} required /></label><label>Destination area<input value={form.destination_area} onChange={(e) => setForm({ ...form, destination_area: e.target.value })} required /></label><label>One-way distance (km)<input type="number" min="0.1" step="0.1" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} /></label><label>Available seats<input type="number" min="1" value={form.available_seats} onChange={(e) => setForm({ ...form, available_seats: e.target.value })} /></label><label>Departure<input type="time" value={form.departure_time} onChange={(e) => setForm({ ...form, departure_time: e.target.value })} /></label><label>Return<input type="time" value={form.return_time} onChange={(e) => setForm({ ...form, return_time: e.target.value })} /></label><label>Monthly fare (PKR)<input type="number" min="0" value={form.monthly_fare} onChange={(e) => setForm({ ...form, monthly_fare: e.target.value })} /></label></div><button disabled={busy || !vehicles.length}>Create draft</button></form>
-    {listings.length ? <div className="table-wrap"><table><thead><tr><th>Service</th><th>Vehicle</th><th>Coverage</th><th>Schedule</th><th>Seats</th><th>Monthly fare</th><th>Status</th><th>Action</th></tr></thead><tbody>{listings.map((row) => <tr key={row.id}><td>{row.title}</td><td>{vehicles.find((v) => v.id === row.vehicle_id)?.plate_number || row.vehicle_id}</td><td>{row.pickup_area} → {row.destination_area}</td><td>{row.service_days.join(", ")} · {row.departure_time}</td><td>{row.available_seats}</td><td>PKR {row.monthly_fare}</td><td>{row.status}</td><td><button className="secondary" disabled={busy} onClick={() => toggle(row)}>{row.status === "active" ? "Deactivate" : "Publish"}</button></td></tr>)}</tbody></table></div> : <p>No service listings yet.</p>}
+    {listings.length ? <div className="table-wrap"><table><thead><tr><th>Service</th><th>Vehicle</th><th>Coverage</th><th>Schedule</th><th>Seats</th><th>Monthly fare</th><th>Status</th><th>Action</th></tr></thead><tbody>{listings.map((row) => <tr key={row.id}><td>{row.title}<ListingEditor listing={row} vehicles={vehicles} onSave={refresh} /></td><td>{vehicles.find((v) => v.id === row.vehicle_id)?.plate_number || row.vehicle_id}</td><td>{row.pickup_area} → {row.destination_area}</td><td>{row.service_days.join(", ")} · {row.departure_time}</td><td>{row.available_seats}</td><td>PKR {row.monthly_fare}</td><td>{row.status}</td><td><button className="secondary" disabled={busy} onClick={() => toggle(row)}>{row.status === "active" ? "Deactivate" : "Publish"}</button></td></tr>)}</tbody></table></div> : <p>No service listings yet.</p>}
+  </section>;
+}
+
+function SupportInbox({ setError }) {
+  const [reports, setReports] = useState([]);
+  async function load() {
+    try { setReports(await api.get("/marketplace/support-reports")); }
+    catch (error) { setError(error.message); }
+  }
+  return <section className="card">
+    <h2>Marketplace support inbox</h2>
+    <button onClick={load}>Load reports</button>
+    {reports.map((report) => <article key={report.id}>
+      <h3>Report #{report.id} · Listing #{report.listing_id}</h3>
+      <p>{report.arrangement_id && `Arrangement #${report.arrangement_id} · `}{new Date(report.created_at).toLocaleString()}</p>
+      <p>{report.message}</p>
+    </article>)}
   </section>;
 }

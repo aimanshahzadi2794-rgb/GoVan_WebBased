@@ -12,10 +12,23 @@ from ..deps import (
     require_role,
     get_current_user,
 )
-from ..notification_service import notify_passenger_and_guardians
+from ..notification_service import notify_passenger_and_guardians, notify_users
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
 from .transport_arrangements import check_dated_capacity
+
+def _notify_booking_provider(db, booking):
+    organization_id = booking.route.organization_id
+    if organization_id is None:
+        return
+    ids = {uid for (uid,) in db.query(models.User.id).filter(
+        models.User.organization_id == organization_id, models.User.is_active.is_(True),
+        models.User.role.in_([models.UserRole.organization_admin, models.UserRole.fleet_manager]),
+    )}
+    notify_users(db, ids, event_key=f"booking:{booking.id}:provider:{booking.status}",
+                 title=f"Booking {booking.status}", message=f"A transport booking is {booking.status}.",
+                 event_type=f"booking_{booking.status}", trip_id=booking.trip_id)
+
 
 BOOKING_STATES = {"pending", "confirmed", "rejected", "cancelled", "completed"}
 
@@ -206,6 +219,7 @@ def create_booking_request(
     )
     actor = db.get(models.User, requester_id)
     log_activity(db, actor, "booking.submitted", "booking", booking.id, organization_id=route.organization_id)
+    _notify_booking_provider(db, booking)
     db.commit()
     db.refresh(booking)
     return _booking_response(booking)
@@ -281,6 +295,7 @@ def approve_booking(booking_id: int, payload: schemas.BookingDecision, db: Sessi
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:approved", title="Booking approved", message="Your transport booking was approved.", event_type="booking_approved", trip_id=trip.id)
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:driver-assigned", title="Trip assigned", message="A driver and trip have been assigned.", event_type="booking_assignment_changed", trip_id=trip.id)
     log_activity(db, manager, "booking.approved", "booking", booking.id, organization_id=route.organization_id, details={"trip_id":trip.id,"service_date":service_date.isoformat()})
+    _notify_booking_provider(db, booking)
     db.commit(); db.refresh(booking)
     return _booking_response(booking)
 
@@ -298,6 +313,7 @@ def reject_booking(booking_id: int, payload: schemas.BookingDecision, db: Sessio
     booking.status="rejected"; booking.rejection_reason=reason; booking.decision_at=datetime.now(timezone.utc); booking.approved_by_user_id=manager.id
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:rejected", title="Booking rejected", message=reason, event_type="booking_rejected")
     log_activity(db, manager, "booking.rejected", "booking", booking.id, organization_id=route.organization_id, details={"reason":reason})
+    _notify_booking_provider(db, booking)
     db.commit(); db.refresh(booking); return _booking_response(booking)
 
 
@@ -309,6 +325,7 @@ def cancel_guardian_request(booking_id: int, db: Session = Depends(get_db), guar
     booking.status="cancelled"; booking.decision_at=datetime.now(timezone.utc)
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:cancelled", title="Booking cancelled", message="The guardian cancelled this request.", event_type="booking_cancelled")
     log_activity(db, guardian, "booking.cancelled", "booking", booking.id, organization_id=booking.route.organization_id)
+    _notify_booking_provider(db, booking)
     db.commit(); db.refresh(booking); return _booking_response(booking)
 
 
@@ -326,6 +343,7 @@ def cancel_manager_request(booking_id: int, db: Session = Depends(get_db), manag
     booking.status="cancelled"; booking.decision_at=datetime.now(timezone.utc)
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:cancelled", title="Booking cancelled", message="The fleet manager cancelled this booking.", event_type="booking_cancelled", trip_id=booking.trip_id)
     log_activity(db, manager, "booking.cancelled", "booking", booking.id, organization_id=route.organization_id)
+    _notify_booking_provider(db, booking)
     db.commit(); db.refresh(booking); return _booking_response(booking)
 
 
@@ -400,6 +418,7 @@ def create_booking(
     notify_passenger_and_guardians(db, passenger.id, event_key=f"booking:{booking.id}:submitted", title="Booking request submitted",
         message=f"Your request for {route.name} is pending review.", event_type="booking_submitted")
     log_activity(db, passenger, "booking.submitted", "booking", booking.id, organization_id=route.organization_id)
+    _notify_booking_provider(db, booking)
     db.commit()
     db.refresh(booking)
     return _booking_response(booking)
@@ -422,6 +441,7 @@ def cancel_booking(
     booking.decision_at=datetime.now(timezone.utc)
     notify_passenger_and_guardians(db, booking.passenger_id, event_key=f"booking:{booking.id}:cancelled", title="Booking cancelled", message="The passenger cancelled this request.", event_type="booking_cancelled")
     log_activity(db, passenger, "booking.cancelled", "booking", booking.id, organization_id=booking.route.organization_id)
+    _notify_booking_provider(db, booking)
     db.commit()
     db.refresh(booking)
     return _booking_response(booking)

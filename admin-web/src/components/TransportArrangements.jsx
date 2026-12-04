@@ -8,9 +8,13 @@ export default function TransportArrangements({ parent = false, refreshKey = 0, 
   const path = "/marketplace/arrangements";
   useEffect(() => {
     let live = true;
-    api.get(path).then((data) => { if (live) setRows(data); })
+    function refresh() {
+      api.get(path).then((data) => { if (live) setRows(data); })
       .catch((err) => { if (live) setError(err.message); });
-    return () => { live = false; };
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 10000);
+    return () => { live = false; window.clearInterval(timer); };
   }, [refreshKey]);
 
   async function transition(id, status) {

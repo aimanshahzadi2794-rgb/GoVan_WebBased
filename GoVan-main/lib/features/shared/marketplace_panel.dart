@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'api_auth.dart';
@@ -90,12 +92,31 @@ class _MarketplacePanelState extends State<MarketplacePanel> {
   _Row? _profile;
   String? _message;
   bool _busy = false;
+  bool _polling = false;
+  Timer? _refreshTimer;
   bool get _parent => widget.children != null;
   static const _arrangementPath = '/marketplace/arrangements';
 
   @override
   void initState() {
     super.initState();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+      if (!mounted ||
+          _busy ||
+          _polling ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      _polling = true;
+      try {
+        final rows = await _list(_arrangementPath);
+        if (mounted && !_busy) setState(() => _arrangements = rows);
+      } on ApiFailure catch (error) {
+        if (mounted && !_busy) setState(() => _message = error.message);
+      } finally {
+        _polling = false;
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _run(_refresh);
     });
@@ -103,6 +124,7 @@ class _MarketplacePanelState extends State<MarketplacePanel> {
 
   @override
   void dispose() {
+    _refreshTimer?.cancel();
     for (final controller in [_pickup, _destination, _min, _max]) {
       controller.dispose();
     }
@@ -257,7 +279,7 @@ class _MarketplacePanelState extends State<MarketplacePanel> {
     });
   }
 
-  Future<void> _addListing() async {
+  Future<void> _addListing([_Row? listing]) async {
     final vehicle = await showDialog<int>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -272,32 +294,45 @@ class _MarketplacePanelState extends State<MarketplacePanel> {
       ),
     );
     if (!mounted || vehicle == null) return;
-    final form = await marketplaceForm(context, 'Create listing', {
-      'Title': '',
-      'Pickup': '',
-      'Destination': '',
-      'One-way km': '',
-      'Available seats': '1',
-      'Days (Mon,Tue,...)': 'Mon,Tue,Wed,Thu,Fri',
-      'Departure (HH:MM)': '07:00',
-      'Monthly fare (PKR)': '',
-    });
+    final form = await marketplaceForm(
+      context,
+      listing == null ? 'Create listing' : 'Edit listing',
+      {
+        'Title': listing?['title']?.toString() ?? '',
+        'Pickup': listing?['pickup_area']?.toString() ?? '',
+        'Destination': listing?['destination_area']?.toString() ?? '',
+        'One-way km': listing?['distance_km']?.toString() ?? '',
+        'Available seats': listing?['available_seats']?.toString() ?? '1',
+        'Days (Mon,Tue,...)':
+            (listing?['service_days'] as List?)?.join(',') ??
+            'Mon,Tue,Wed,Thu,Fri',
+        'Departure (HH:MM)': listing?['departure_time']?.toString() ?? '07:00',
+        'Monthly fare (PKR)': listing?['monthly_fare']?.toString() ?? '',
+      },
+    );
     if (form == null) return;
     await _run(() async {
-      await _request('/marketplace/service-listings', 'POST', {
-        'vehicle_id': vehicle,
-        'title': form['Title'],
-        'pickup_area': form['Pickup'],
-        'destination_area': form['Destination'],
-        'distance_km': double.parse(form['One-way km'] as String),
-        'available_seats': int.parse(form['Available seats'] as String),
-        'service_days': (form['Days (Mon,Tue,...)'] as String)
-            .split(',')
-            .map((day) => day.trim())
-            .toList(),
-        'departure_time': form['Departure (HH:MM)'],
-        'monthly_fare': double.parse(form['Monthly fare (PKR)'] as String),
-      });
+      await _request(
+        listing == null
+            ? '/marketplace/service-listings'
+            : '/marketplace/service-listings/${listing['id']}',
+        listing == null ? 'POST' : 'PATCH',
+        {
+          'return_time': listing?['return_time'],
+          'vehicle_id': vehicle,
+          'title': form['Title'],
+          'pickup_area': form['Pickup'],
+          'destination_area': form['Destination'],
+          'distance_km': double.parse(form['One-way km'] as String),
+          'available_seats': int.parse(form['Available seats'] as String),
+          'service_days': (form['Days (Mon,Tue,...)'] as String)
+              .split(',')
+              .map((day) => day.trim())
+              .toList(),
+          'departure_time': form['Departure (HH:MM)'],
+          'monthly_fare': double.parse(form['Monthly fare (PKR)'] as String),
+        },
+      );
       await _refresh();
     });
   }
@@ -383,6 +418,8 @@ class _MarketplacePanelState extends State<MarketplacePanel> {
             ),
           if (_vehicles.isNotEmpty) _button('Create listing', _addListing),
           _button('Estimate monthly fare', _fare),
+          for (final row in _listings)
+            _button('Edit ${row['title']}', () => _addListing(row)),
           for (final row in _listings)
             _button(
               '${row['title']} · ${row['status']}',

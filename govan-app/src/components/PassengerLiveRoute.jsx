@@ -81,6 +81,8 @@ export default function PassengerLiveRoute({ passengerId, title = "My route" }) 
                 ETA {trip.eta_minutes == null ? "unavailable" : `approx. ${trip.eta_minutes} min`}
               </span>
             </div>
+            {trip.is_simulated && <p>Simulated vehicle location</p>}
+            {!stale && <p>GPS current · Last update {lastSeen}</p>}
             {stale && (
               <div className="location-lost" role="status">
                 Location signal lost, last seen {lastSeen || "unknown"}.

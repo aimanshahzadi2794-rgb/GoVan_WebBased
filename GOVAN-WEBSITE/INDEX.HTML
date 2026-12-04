@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GoVan – Smarter journeys. Safer rides.</title>
-<meta name="description" content="GoVan coordinates school and organization transport for students, guardians and drivers.">
+<meta name="description" content="Find recurring school transport from verified providers, or manage an organization fleet with GoVan.">
 <link rel="icon" type="image/svg+xml" href="assets/govan_logo.svg">
 <script src="config.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -173,12 +173,13 @@ footer nav{display:flex;gap:20px}
   <div class="wrap">
     <div>
       <h1>Smarter journeys. Safer rides.</h1>
-      <p class="lead">GoVan helps schools and organizations run their daily pick-up and drop-off in one place, so students arrive safely, guardians stay informed and drivers know exactly where to go.</p>
+      <p class="lead">Families can find recurring school transport from verified providers. Independent drivers can apply to list their services, and organizations can manage their own fleets.</p>
       <div class="cta">
         <a class="btn btn-fill" data-link="enroll" href="#">Enroll your organization</a>
-        <a class="btn btn-line" href="#download">Get the app</a>
+        <a class="btn btn-line" data-link="parent" href="#">Find school transport</a>
+        <a class="btn btn-line" data-link="driver" href="#">Register as an independent driver</a>
       </div>
-      <p class="note">Already have an account? <a data-link="login" href="#" style="color:var(--primary);font-weight:600">Sign in</a></p>
+      <p class="note">Manage an organization? <a data-link="login" href="#" style="color:var(--primary);font-weight:600">Sign in</a></p>
     </div>
     <div class="visual" id="visual">
       <div class="phone" aria-hidden="true"><div class="screen">
@@ -320,6 +321,7 @@ const CONFIG = {
   logo: "assets/govan_logo.svg",          // GoVan logo from admin-web/public
   heroImage: "assets/hero-bus.png",        // bus photo; if missing, the phone mockup shows instead
   heroAlt: "A school bus on its morning route",
+  parentWebUrl: window.GOVAN_CONFIG?.parentWebUrl || "http://localhost:5174",
   adminWebUrl: window.GOVAN_CONFIG?.adminWebUrl || "http://localhost:5173",
   apiBaseUrl: window.GOVAN_CONFIG?.apiBaseUrl || "http://localhost:8000",
   privacyUrl: "#", termsUrl: "#",
@@ -342,7 +344,10 @@ if (CONFIG.heroImage) {
   hero.src = CONFIG.heroImage;
 }
 
-const map = {privacy: CONFIG.privacyUrl, terms: CONFIG.termsUrl};
+const parentApp = new URL("./", `${CONFIG.parentWebUrl.replace(/\/+$/, "")}/`);
+const driverSignup = new URL(parentApp);
+driverSignup.searchParams.set("mode", "driver-register");
+const map = {privacy: CONFIG.privacyUrl, terms: CONFIG.termsUrl, parent: parentApp, driver: driverSignup};
 $$("[data-link]").forEach(a => a.href = map[a.dataset.link] || "#");
 $$('[data-link="enroll"]').forEach(a => a.href = "#enroll");
 $$('[data-link="login"]').forEach(a => a.href = new URL("./", `${CONFIG.adminWebUrl.replace(/\/+$/, "")}/`).toString());

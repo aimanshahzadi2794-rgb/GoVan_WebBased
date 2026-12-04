@@ -24,10 +24,9 @@ export default function NotificationsBell() {
     return () => clearInterval(interval);
   }, []);
 
-  async function markRead(notification) {
-    if (notification.read_at) return;
+  async function toggleRead(notification) {
     try {
-      const updated = await api.patch(`/notifications/${notification.id}/read`);
+      const updated = await api.patch(`/notifications/${notification.id}/${notification.read_at ? "unread" : "read"}`);
       setNotifications((current) => current.map((item) => (
         item.id === updated.id ? updated : item
       )));
@@ -68,8 +67,9 @@ export default function NotificationsBell() {
             <ul>
               {notifications.map((notification) => (
                 <li className={notification.read_at ? "is-read" : "is-unread"} key={notification.id}>
-                  <button className="notification-item" onClick={() => markRead(notification)}>
+                  <button className="notification-item" onClick={() => toggleRead(notification)}>
                     <strong>{notification.title}</strong>
+                    <span>{notification.read_at ? "Mark unread" : "Mark read"}</span>
                     <span>{notification.message}</span>
                     <time dateTime={notification.created_at}>
                       {new Date(notification.created_at).toLocaleString()}

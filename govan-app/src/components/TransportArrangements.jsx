@@ -1,3 +1,4 @@
+import SupportReport from "./SupportReport.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
@@ -8,9 +9,13 @@ export default function TransportArrangements({ parent = false, refreshKey = 0, 
   const path = "/marketplace/arrangements";
   useEffect(() => {
     let live = true;
-    api.get(path).then((data) => { if (live) setRows(data); })
+    function refresh() {
+      api.get(path).then((data) => { if (live) setRows(data); })
       .catch((err) => { if (live) setError(err.message); });
-    return () => { live = false; };
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 10000);
+    return () => { live = false; window.clearInterval(timer); };
   }, [refreshKey]);
 
   async function transition(id, status) {
@@ -30,6 +35,7 @@ export default function TransportArrangements({ parent = false, refreshKey = 0, 
     {!rows.length && <p>No arrangements yet.</p>}
     {rows.map((row) => <article key={row.id}>
       <h3>{row.title}</h3>
+      {parent && <SupportReport arrangementId={row.id} />}
       <p>{row.pickup} → {row.destination} · {row.start_date} · {row.status}</p>
       {!parent && row.status === "pending" && <>
         <button disabled={busy} onClick={() => transition(row.id, "accepted")}>Accept</button>

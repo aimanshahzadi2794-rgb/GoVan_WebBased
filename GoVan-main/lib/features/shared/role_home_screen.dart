@@ -359,10 +359,10 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   }
 
   Future<void> _openNotification(_Row notification) async {
-    if (notification['read_at'] != null) return;
+    final action = notification['read_at'] == null ? 'read' : 'unread';
     try {
       await _api.request(
-        '/notifications/${notification['id']}/read',
+        '/notifications/${notification['id']}/$action',
         method: 'PATCH',
         data: const {},
       );
@@ -851,6 +851,15 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
   }
 
   Widget _guardianLiveTripCard(_Row trip) {
+    final lastUpdate = DateTime.tryParse(
+      trip['last_location_at']?.toString() ?? '',
+    );
+    final stale =
+        lastUpdate != null &&
+        DateTime.now().difference(lastUpdate) > const Duration(seconds: 60);
+    final freshness = lastUpdate == null
+        ? 'GPS unavailable'
+        : '${stale ? "Stale GPS" : "GPS current"} · Last update ${_time(trip['last_location_at'])}';
     final progress = trip['next_stop_name'] == null
         ? 'Trip in progress'
         : 'Next stop · ${trip['next_stop_name']}';
@@ -955,14 +964,13 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           ),
           if (trip['is_simulated'] == true)
             const Text('Simulated vehicle location'),
-          if (trip['last_location_at'] != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Text(
-                'Location updated ${_time(trip['last_location_at'])}',
-                style: const TextStyle(color: GoVanColors.muted, fontSize: 11),
-              ),
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(
+              freshness,
+              style: const TextStyle(color: GoVanColors.muted, fontSize: 11),
             ),
+          ),
         ],
       ),
     );
@@ -1287,7 +1295,19 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
                               item,
                               item['title']?.toString() ?? 'Update',
                               '${item['message'] ?? ''}\n${_date(item['created_at'])}',
-                              onTap: () => _openNotification(item),
+                              action: TextButton(
+                                onPressed: () async {
+                                  await _openNotification(item);
+                                  if (sheetContext.mounted) {
+                                    Navigator.pop(sheetContext);
+                                  }
+                                },
+                                child: Text(
+                                  item['read_at'] == null
+                                      ? 'Mark read'
+                                      : 'Mark unread',
+                                ),
+                              ),
                             ),
                           ),
                         ],

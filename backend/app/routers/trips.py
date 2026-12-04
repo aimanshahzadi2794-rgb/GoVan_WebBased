@@ -28,6 +28,12 @@ router = APIRouter(prefix="/trips", tags=["trips"])
 STOP_RADIUS_KM = 0.05
 
 
+def _utc_timestamp(value):
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 def _trip_response(trip: models.Trip):
     detail = trip.dataset_detail
     label = trip.label
@@ -37,7 +43,7 @@ def _trip_response(trip: models.Trip):
         "status": trip.status, "created_at": trip.created_at,
         "started_at": trip.started_at, "ended_at": trip.ended_at,
         "last_lat": trip.last_lat, "last_lng": trip.last_lng,
-        "last_accuracy": trip.last_accuracy, "last_location_at": trip.last_location_at,
+        "last_accuracy": trip.last_accuracy, "last_location_at": _utc_timestamp(trip.last_location_at),
         "is_simulated": trip.is_simulated,
         "scheduled_start_at": detail.scheduled_start_at if detail else None,
         "simulated_actual_start_at": detail.simulated_actual_start_at if detail else None,
@@ -366,7 +372,7 @@ def active_trips_for_passenger(
             "status": trip.status,
             "last_lat": trip.last_lat,
             "last_lng": trip.last_lng,
-            "last_location_at": trip.last_location_at,
+            "last_location_at": _utc_timestamp(trip.last_location_at),
             "boarding_stop_id": boarding_stop.id if boarding_stop else None,
             "boarding_stop_name": boarding_stop.name if boarding_stop else None,
             "next_stop_name": next_stop.name if next_stop else None,
@@ -560,7 +566,7 @@ def update_location(
 
     db.commit()
     db.refresh(trip)
-    return trip
+    return _trip_response(trip)
 
 
 def _attendance_events(db, trip_id):

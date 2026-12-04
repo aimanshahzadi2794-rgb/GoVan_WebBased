@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..auth import generate_action_token, hash_action_token, hash_password
 from ..database import get_db
+from .transport_arrangements import lock_capacity
 from ..deps import get_current_user, log_activity, require_organization_manager, require_role, require_super_admin
 from ..email_service import send_action_link
 
@@ -425,10 +426,7 @@ def list_my_service_listings(db: Session = Depends(get_db), user: models.User = 
         raise HTTPException(status_code=403, detail="A provider account is required")
     return [_listing_out(row) for row in rows]
 
-@router.patch("/marketplace/service-listings/{listing_id}/status")
-def change_listing_status(listing_id: int, payload: ListingStatusInput, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
-    if payload.status not in {"active", "inactive", "draft"}:
-        raise HTTPException(status_code=422, detail="Unsupported listing status")
+def _owned_listing(db, user, listing_id):
     row = db.get(models.ProviderServiceListing, listing_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Listing not found")
@@ -437,6 +435,49 @@ def change_listing_status(listing_id: int, payload: ListingStatusInput, db: Sess
             raise HTTPException(status_code=404, detail="Listing not found")
     elif user.role not in {models.UserRole.super_admin, models.UserRole.organization_admin, models.UserRole.fleet_manager} or (user.role != models.UserRole.super_admin and user.organization_id != row.organization_id):
         raise HTTPException(status_code=404, detail="Listing not found")
+    return row
+
+
+@router.patch("/marketplace/service-listings/{listing_id}")
+def update_service_listing(listing_id: int, payload: ServiceListingInput,
+                           db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    lock_capacity(db)
+    row = _owned_listing(db, user, listing_id)
+    if payload.organization_id not in {None, row.organization_id}:
+        raise HTTPException(404, "Listing not found")
+    values = payload.model_dump(exclude={"organization_id"})
+    for field in ("title", "pickup_area", "destination_area"):
+        values[field] = values[field].strip()
+        if not values[field]:
+            raise HTTPException(422, f"{field} cannot be blank")
+    days = values["service_days"]
+    if len(set(days)) != len(days) or not set(days) <= {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}:
+        raise HTTPException(422, "Service days must be unique weekday abbreviations")
+    values["service_days"] = ",".join(days)
+    protected = set(values) - {"title"}
+    if any(values[field] != getattr(row, field) for field in protected):
+        open_request = db.query(models.TransportArrangement.id).filter(
+            models.TransportArrangement.listing_id == row.id,
+            models.TransportArrangement.status.in_(["pending", "accepted"]),
+        ).first()
+        if open_request:
+            raise HTTPException(409, "Only the title can change while this listing has open arrangements")
+    vehicle = _check_listing_vehicle(db, payload.vehicle_id, row.owner_user_id, row.organization_id)
+    if payload.available_seats > vehicle.capacity:
+        raise HTTPException(422, "Available seats exceed vehicle capacity")
+    for field, value in values.items():
+        setattr(row, field, value)
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(row)
+    return _listing_out(row)
+
+
+@router.patch("/marketplace/service-listings/{listing_id}/status")
+def change_listing_status(listing_id: int, payload: ListingStatusInput, db: Session = Depends(get_db), user: models.User = Depends(get_current_user)):
+    if payload.status not in {"active", "inactive", "draft"}:
+        raise HTTPException(status_code=422, detail="Unsupported listing status")
+    row = _owned_listing(db, user, listing_id)
     if payload.status == "active":
         _check_listing_vehicle(db, row.vehicle_id, row.owner_user_id, row.organization_id)
         if row.owner_user_id is not None:

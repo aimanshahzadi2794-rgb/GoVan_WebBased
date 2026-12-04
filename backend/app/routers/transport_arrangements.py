@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..notification_service import notify_users
 from ..deps import get_current_user, require_role
-from ..models import (Booking, DriverVerificationProfile, GuardianLink, Organization,
+from ..models import (ActivityLog, Booking, DriverVerificationProfile, GuardianLink, Organization,
                       ProviderServiceListing as Listing, Route, TransportArrangement as Arrangement,
                       User, UserRole, Vehicle)
 
@@ -131,6 +132,24 @@ def provider_owns(user, row):
                 and user.organization_id is not None and user.organization_id == row.organization_id))
 
 
+def _notify_arrangement(db, row, listing):
+    roles = [UserRole.organization_admin, UserRole.fleet_manager]
+    recipients = {row.guardian_id}
+    if listing.owner_user_id:
+        recipients.add(listing.owner_user_id)
+    elif listing.organization_id:
+        recipients.update(uid for (uid,) in db.query(User.id).filter(
+            User.organization_id == listing.organization_id, User.role.in_(roles),
+            User.is_active.is_(True),
+        ))
+    notify_users(
+        db, recipients, event_key=f"arrangement:{row.id}:{row.status}",
+        title=f"Transport request {row.status}",
+        message=f"{listing.title}: the recurring transport request is {row.status}.",
+        event_type=f"arrangement_{row.status}",
+    )
+
+
 def output(row, listing):
     return dict(id=row.id, title=listing.title, pickup=row.pickup, destination=row.destination,
                 start_date=row.start_date, status=row.status)
@@ -150,6 +169,8 @@ def request_transport(payload: RequestTransport, db: Session = Depends(get_db),
     row = Arrangement(**payload.model_dump(), guardian_id=user.id, status="pending")
     db.add(row)
     try:
+        db.flush()
+        _notify_arrangement(db, row, listing)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -225,5 +246,55 @@ def transition(arrangement_id: int, payload: Transition, db: Session = Depends(g
         if existing or not remaining(db, listing, vehicle, start):
             raise HTTPException(409, "No compatible seat is available")
     row.status = payload.status
+    _notify_arrangement(db, row, listing)
     db.commit()
     return output(row, listing)
+
+class SupportReport(BaseModel):
+    listing_id: int | None = None
+    arrangement_id: int | None = None
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=1000)]
+
+
+def _report_output(row, include_message=False):
+    result = {"id": row.id, "created_at": row.created_at, "listing_id": row.details["listing_id"],
+              "arrangement_id": row.details.get("arrangement_id"), "status": "submitted"}
+    if include_message:
+        result["message"] = row.details["message"]
+    return result
+
+
+@router.post("/support-reports", status_code=201)
+def create_support_report(payload: SupportReport, db: Session = Depends(get_db),
+                          user: User = Depends(require_role("guardian"))):
+    if (payload.listing_id is None) == (payload.arrangement_id is None):
+        raise HTTPException(422, "Select one listing or arrangement")
+    if payload.arrangement_id is not None:
+        arrangement = db.query(Arrangement).filter_by(id=payload.arrangement_id, guardian_id=user.id).first()
+        if arrangement is None:
+            raise HTTPException(404, "Arrangement not found")
+        listing = db.get(Listing, arrangement.listing_id)
+    else:
+        listing = db.get(Listing, payload.listing_id)
+        if not listing or eligible(db, listing) is None:
+            raise HTTPException(404, "Listing not found")
+    row = ActivityLog(actor_id=user.id, action="marketplace.support_submitted",
+                      entity_type="marketplace_support", entity_id=listing.id,
+                      organization_id=listing.organization_id, details={
+                          "listing_id": listing.id, "arrangement_id": payload.arrangement_id,
+                          "message": payload.message,
+                      })
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _report_output(row)
+
+
+@router.get("/support-reports")
+def list_support_reports(db: Session = Depends(get_db),
+                         user: User = Depends(require_role("guardian", "super_admin"))):
+    query = db.query(ActivityLog).filter_by(entity_type="marketplace_support")
+    if user.role == UserRole.guardian:
+        query = query.filter_by(actor_id=user.id)
+    return [_report_output(row, include_message=True)
+            for row in query.order_by(ActivityLog.id.desc()).limit(100)]

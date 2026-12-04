@@ -1,3 +1,4 @@
+import NotificationsBell from "./components/NotificationsBell.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "./api";
 import Login from "./pages/Login.jsx";
@@ -46,6 +47,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <TopBar user={user} onLogout={handleLogout} />
+      <aside className="container"><NotificationsBell /></aside>
       <AdminDashboard user={user} />
     </div>
   );

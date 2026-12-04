@@ -1,3 +1,4 @@
+import SupportReport from "./SupportReport.jsx";
 import React, { useState } from "react";
 import { api } from "../api";
 import TransportArrangements from "./TransportArrangements.jsx";
@@ -52,6 +53,10 @@ export default function TransportDiscovery({ passengers }) {
           <input type={type} min={key === "seats" ? 1 : 0} value={filters[key]}
             onChange={(event) => setFilters({ ...filters, [key]: event.target.value })} />
         </label>)}
+        <label>Service day<select value={filters.service_day || ""} onChange={(event) => setFilters({ ...filters, service_day: event.target.value })}>
+          <option value="">Any day</option>
+          {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day) => <option key={day}>{day}</option>)}
+        </select></label>
         <button disabled={busy}>Search</button>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -61,8 +66,9 @@ export default function TransportDiscovery({ passengers }) {
         <p>{row.provider_name} · {row.verification_status} · {row.vehicle_model} ({row.vehicle_type})</p>
         <p>{row.pickup} → {row.destination} · {row.distance_km} km</p>
         <p>{row.service_days.join(", ")} · {row.departure_time}{row.return_time && " / " + row.return_time}</p>
-        <p>PKR {row.monthly_fare} per month · {row.available_seats} available</p>
+        <p>PKR {row.monthly_fare} per month · {row.available_seats} currently available · reserved only after acceptance</p>
         <button disabled={!passengers.length} onClick={() => select(row)}>Request transport</button>
+        <SupportReport listingId={row.id} />
       </article>)}
       {selected && <form key={selected.id} onSubmit={request}>
         <h3>Request {selected.title}</h3>

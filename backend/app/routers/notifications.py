@@ -41,3 +41,15 @@ def mark_notification_read(
         db.commit()
         db.refresh(notification)
     return notification
+
+
+@router.patch("/{notification_id}/unread", response_model=schemas.NotificationOut)
+def mark_notification_unread(notification_id: int, db: Session = Depends(get_db),
+                             user: models.User = Depends(get_current_user)):
+    row = db.query(models.Notification).filter_by(id=notification_id, user_id=user.id).first()
+    if row is None:
+        raise HTTPException(404, "Notification not found")
+    row.read_at = None
+    db.commit()
+    db.refresh(row)
+    return row
