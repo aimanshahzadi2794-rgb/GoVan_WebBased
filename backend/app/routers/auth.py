@@ -341,6 +341,10 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
         raise HTTPException(status_code=401, detail="Incorrect email or password")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="This account is inactive")
+    if user.role == models.UserRole.driver:
+        driver_profile = db.get(models.DriverVerificationProfile, user.id)
+        if driver_profile is not None and driver_profile.email_verified_at is None:
+            raise HTTPException(status_code=403, detail="Verify your email before signing in")
     if user.organization_id is not None:
         organization = db.get(models.Organization, user.organization_id)
         if organization is None or not organization.is_active:

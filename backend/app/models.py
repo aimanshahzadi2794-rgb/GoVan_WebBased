@@ -317,6 +317,7 @@ class Vehicle(Base):
     next_service_due = Column(Date, nullable=True)
     status = Column(String, default="active")  # active | inactive
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
+    owner_user_id = Column(Integer, nullable=True, index=True)
     is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     source_status = Column(String, nullable=True)
     source_available_seats = Column(Integer, nullable=True)
@@ -729,3 +730,85 @@ class ActivityLog(Base):
 
     actor = relationship("User")
     organization = relationship("Organization")
+
+
+class DriverVerificationProfile(Base):
+    """Independent driver onboarding state; kept separate from account activity."""
+    __tablename__ = "driver_verification_profiles"
+    __table_args__ = (CheckConstraint(
+        "status IN ('email_pending', 'profile_incomplete', 'pending_review', 'verified', 'rejected', 'suspended')",
+        name="driver_profile_status",
+    ),)
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    status = Column(String(24), nullable=False, default="email_pending", server_default="email_pending")
+    email_verified_at = Column(DateTime(timezone=True), nullable=True)
+    service_area = Column(String(160), nullable=True)
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    review_reason = Column(Text, nullable=True)
+    identity_checked = Column(Boolean, nullable=False, default=False, server_default=false())
+    license_checked = Column(Boolean, nullable=False, default=False, server_default=false())
+    vehicle_checked = Column(Boolean, nullable=False, default=False, server_default=false())
+    user = relationship("User", foreign_keys=[user_id])
+    reviewer = relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class DriverEmailVerificationToken(Base):
+    __tablename__ = "driver_email_verification_tokens"
+    __table_args__ = (Index("ix_driver_email_verification_tokens_token_hash", "token_hash", unique=True),)
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class OrganizationDriverMembership(Base):
+    __tablename__ = "organization_driver_memberships"
+    __table_args__ = (
+        CheckConstraint("status IN ('invited', 'active', 'rejected', 'revoked')", name="org_driver_membership_status"),
+        UniqueConstraint("organization_id", "driver_user_id", name="uq_org_driver_membership"),
+        Index("ix_org_driver_membership_org_status", "organization_id", "status"),
+    )
+    id = Column(Integer, primary_key=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    driver_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    invited_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    status = Column(String(16), nullable=False, default="invited", server_default="invited")
+    can_view_assigned_work = Column(Boolean, nullable=False, default=False, server_default=false())
+    can_manage_vehicles = Column(Boolean, nullable=False, default=False, server_default=false())
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    decided_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class ProviderServiceListing(Base):
+    __tablename__ = "provider_service_listings"
+    __table_args__ = (
+        CheckConstraint("(owner_user_id IS NOT NULL AND organization_id IS NULL) OR (owner_user_id IS NULL AND organization_id IS NOT NULL)", name="service_listing_single_owner"),
+        CheckConstraint("status IN ('draft', 'active', 'inactive')", name="service_listing_status"),
+        CheckConstraint("available_seats > 0", name="service_listing_positive_seats"),
+        CheckConstraint("monthly_fare >= 0", name="service_listing_nonnegative_fare"),
+        Index("ix_service_listings_org_status", "organization_id", "status"),
+        Index("ix_service_listings_user_status", "owner_user_id", "status"),
+    )
+    id = Column(Integer, primary_key=True)
+    owner_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
+    vehicle_id = Column(Integer, ForeignKey("vehicles.id", ondelete="SET NULL"), nullable=True)
+    title = Column(String(160), nullable=False)
+    pickup_area = Column(String(160), nullable=False)
+    destination_area = Column(String(160), nullable=False)
+    distance_km = Column(Float, nullable=False)
+    available_seats = Column(Integer, nullable=False)
+    service_days = Column(String(64), nullable=False)
+    departure_time = Column(String(5), nullable=False)
+    return_time = Column(String(5), nullable=True)
+    monthly_fare = Column(Float, nullable=False)
+    status = Column(String(16), nullable=False, default="draft", server_default="draft")
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

@@ -100,6 +100,42 @@ export const api = {
     return this.post("/auth/organization-admin-signup", payload);
   },
 
+  async getDriverReviews(status = "pending_review") {
+    return this.get(`/admin/driver-reviews?status=${encodeURIComponent(status)}`);
+  },
+
+  async reviewDriver(userId, decision, reason = "", evidenceChecked = false) {
+    return this.post(`/admin/driver-reviews/${userId}`, { decision, reason, identity_checked: evidenceChecked, license_checked: evidenceChecked, vehicle_checked: evidenceChecked });
+  },
+
+  async inviteDriver(organizationId, payload) {
+    return this.post(`/organizations/${organizationId}/driver-invitations`, payload);
+  },
+
+  async getOrganizationDriverMemberships(organizationId) {
+    return this.get(`/organizations/${organizationId}/driver-memberships`);
+  },
+
+  async revokeDriverMembership(organizationId, membershipId) {
+    return this.post(`/organizations/${organizationId}/driver-memberships/${membershipId}/revoke`);
+  },
+
+  async getProviderServiceListings() {
+    return this.get("/marketplace/service-listings/mine");
+  },
+
+  async getProviderVehicles() {
+    return this.get("/marketplace/vehicles");
+  },
+
+  async createProviderServiceListing(payload) {
+    return this.post("/marketplace/service-listings", payload);
+  },
+
+  async setProviderListingStatus(listingId, status) {
+    return this.patch(`/marketplace/service-listings/${listingId}/status`, { status });
+  },
+
   async getUsers() {
     return this.get("/users/");
   },

@@ -76,6 +76,17 @@ export const api = {
     return data.user;
   },
 
+  async registerIndependentDriver(payload) {
+    const res = await request(`${BASE_URL}/driver-onboarding/register`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    return handle(res);
+  },
+
+  async verifyDriverEmail(token) {
+    return this.post("/driver-onboarding/verify-email", { token });
+  },
+
   async organizationOptions() {
     const res = await request(`${BASE_URL}/auth/organization-options`, {});
     return handle(res);

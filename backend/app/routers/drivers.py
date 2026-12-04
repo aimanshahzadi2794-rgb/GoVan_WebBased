@@ -22,6 +22,8 @@ def update_driver_profile(
     db: Session = Depends(get_db),
     driver: models.User = Depends(require_role("driver")),
 ):
+    if getattr(driver, "_govan_independent_driver", False):
+        raise HTTPException(status_code=409, detail="Use the independent driver onboarding profile")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(driver, field, value)
     db.commit()

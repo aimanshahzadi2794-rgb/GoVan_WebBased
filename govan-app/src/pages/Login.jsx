@@ -5,15 +5,16 @@ export default function Login({ onLoggedIn }) {
   const [resetToken, setResetToken] = useState(
     () => new URLSearchParams(window.location.search).get("reset_token") || "",
   );
-  const [mode, setMode] = useState(() => (
-    new URLSearchParams(window.location.search).has("reset_token")
-      ? "reset"
-      : new URLSearchParams(window.location.search).get("mode") === "register"
-        ? "register"
-        : "login"
-  ));
+  const [driverToken, setDriverToken] = useState(() => new URLSearchParams(window.location.search).get("driver_token") || "");
+  const [mode, setMode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("reset_token")) return "reset";
+    if (params.has("driver_token")) return "driver-verify";
+    return params.get("mode") === "register" ? "register" : "login";
+  });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState("passenger");
@@ -57,7 +58,20 @@ export default function Login({ onLoggedIn }) {
     }
     setBusy(true);
     try {
-      if (mode === "register") {
+      if (mode === "driver-register") {
+        const result = await api.registerIndependentDriver({ name, email, password, phone });
+        setPassword("");
+        setNotice(result.message);
+        setMode("login");
+      } else if (mode === "driver-verify") {
+        await api.verifyDriverEmail(driverToken);
+        setNotice("Email verified. You can now sign in and finish your driver profile.");
+        setDriverToken("");
+        const url = new URL(window.location.href);
+        url.searchParams.delete("driver_token");
+        window.history.replaceState({}, "", url);
+        setMode("login");
+      } else if (mode === "register") {
         await api.requestOrganizationMembership({
           name,
           email,
@@ -124,30 +138,32 @@ export default function Login({ onLoggedIn }) {
         </div>
         <p className="sub">
           {mode === "login" && "Sign in to your dashboard"}
-          {mode === "register" && "Create an account to get started"}
+          {mode === "register" && "Request access to an organization"}
+          {mode === "driver-register" && "Register as an independent driver"}
+          {mode === "driver-verify" && "Verify your email to continue driver onboarding"}
           {mode === "forgot" && "We will generate a password reset link if your account exists"}
           {mode === "reset" && "Choose a new password for your account"}
         </p>
 
         <form onSubmit={submit}>
-          {mode === "register" && (
+          {(mode === "register" || mode === "driver-register") && (
             <div className="field">
               <label>Full name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
           )}
-          {mode !== "reset" && (
+          {mode !== "reset" && mode !== "driver-verify" && (
             <div className="field">
               <label>Email</label>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
           )}
-          {(mode === "login" || mode === "register" || mode === "reset") && (
+          {(mode === "login" || mode === "register" || mode === "driver-register" || mode === "reset") && (
             <div className="field">
               <label>{mode === "reset" ? "New password" : "Password"}</label>
               <input
                 type="password"
-                minLength={mode === "reset" ? 8 : undefined}
+                minLength={mode === "reset" ? 8 : mode === "driver-register" ? 10 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -166,6 +182,7 @@ export default function Login({ onLoggedIn }) {
               />
             </div>
           )}
+          {mode === "driver-register" && <div className="field"><label>Phone</label><input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={7} /></div>}
           {mode === "register" && (
             <div className="field">
               <label>I am a...</label>
@@ -202,6 +219,7 @@ export default function Login({ onLoggedIn }) {
           )}
           {error && <div className="error-text">{error}</div>}
           {notice && <div className="hint-text" role="status">{notice}</div>}
+          {mode === "login" && error.includes("Verify your email") && <button type="button" className="secondary" style={{ width: "100%", marginTop: 8 }} onClick={async () => { try { const result = await api.post("/driver-onboarding/verification-resend", { email }); setNotice(result.message); setError(""); } catch (err) { setError(err.message); } }}>Resend verification instructions</button>}
 
           <button type="submit" disabled={busy || (mode === "register" && (organizationsLoading || !organizationId))} style={{ width: "100%" }}>
             {busy
@@ -209,24 +227,24 @@ export default function Login({ onLoggedIn }) {
               : mode === "login"
                 ? "Log in"
                 : mode === "register"
-                  ? "Create account"
-                  : mode === "forgot"
+                  ? "Request organization access"
+                  : mode === "driver-register"
+                    ? "Submit driver registration"
+                    : mode === "driver-verify"
+                      ? "Verify email"
+                      : mode === "forgot"
                     ? "Request reset link"
                     : "Reset password"}
           </button>
         </form>
 
         {mode === "login" && (
-          <button
-            type="button"
-            className="secondary"
-            style={{ width: "100%", marginTop: 10 }}
-            onClick={() => { setError(""); setNotice(""); setMode("forgot"); }}
-          >
-            Forgot password?
-          </button>
+          <>
+            <button type="button" className="secondary" style={{ width: "100%", marginTop: 10 }} onClick={() => { setError(""); setNotice(""); setMode("forgot"); }}>Forgot password?</button>
+            <button type="button" className="secondary" style={{ width: "100%", marginTop: 8 }} onClick={() => { setError(""); setNotice(""); setMode("driver-register"); }}>Register as an independent driver</button>
+          </>
         )}
-        {(mode === "forgot" || mode === "reset") && (
+        {(mode === "forgot" || mode === "reset" || mode === "driver-register" || mode === "driver-verify") && (
           <button
             type="button"
             className="secondary"

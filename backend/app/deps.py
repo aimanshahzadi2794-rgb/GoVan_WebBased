@@ -35,6 +35,10 @@ def scope_organization_query(query, entity, user: models.User):
     column = entity.id if entity is models.Organization else entity.organization_id
     if user.role in ORGANIZATION_MANAGER_ROLES and user.organization_id is None:
         return query.filter(column == -1)
+    if user.role == models.UserRole.driver and getattr(user, "_govan_independent_driver", False):
+        # Newly enrolled independent drivers do not inherit legacy organization-less
+        # trip/vehicle records. Their access is through explicit marketplace endpoints.
+        return query.filter(column == -1)
     if user.organization_id is None:
         return query.filter(column.is_(None))
     return query.filter(column == user.organization_id)
@@ -79,6 +83,8 @@ def get_current_user(
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if user is None or not user.is_active:
         raise credentials_error
+    if user.role == models.UserRole.driver:
+        user._govan_independent_driver = db.get(models.DriverVerificationProfile, user.id) is not None
     if user.role in ORGANIZATION_MANAGER_ROLES and user.organization_id is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

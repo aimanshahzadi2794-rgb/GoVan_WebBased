@@ -5,7 +5,7 @@ import StatusPill from "../components/StatusPill.jsx";
 import MapView from "../components/MapView.jsx";
 import LocationLabel from "../components/LocationLabel.jsx";
 
-const TABS = ["Overview", "Vehicles", "Drivers", "Routes", "Trips", "Demo Control Center", "History", "Reports", "Users", "Organizations", "Alerts", "Audit"];
+const TABS = ["Overview", "Vehicles", "Drivers", "Driver Memberships", "Driver Reviews", "Service Listings", "Routes", "Trips", "Demo Control Center", "History", "Reports", "Users", "Organizations", "Alerts", "Audit"];
 
 const ICON_SHAPES = {
   organization: (
@@ -72,10 +72,12 @@ function SectionTitle({ icon, children }) {
 export default function AdminDashboard({ user }) {
   const [searchParams] = useSearchParams();
   const superAdmin = user.role === "super_admin";
-  const visibleTabs = TABS.filter((tabName) => tabName !== "Organizations" || superAdmin);
+  const visibleTabs = TABS.filter((tabName) => (tabName !== "Organizations" || superAdmin) && (tabName !== "Driver Reviews" || superAdmin) && (tabName !== "Driver Memberships" || !superAdmin) && (tabName !== "Service Listings" || !superAdmin));
   const requestedTab = searchParams.get("tab");
   const [tab, setTab] = useState(
-    requestedTab?.toLowerCase() === "organizations" && superAdmin ? "Organizations" : "Overview",
+    requestedTab?.toLowerCase() === "organizations" && superAdmin ? "Organizations"
+      : requestedTab?.toLowerCase() === "driver reviews" && superAdmin ? "Driver Reviews"
+        : requestedTab?.toLowerCase() === "driver memberships" && !superAdmin ? "Driver Memberships" : "Overview",
   );
   const [vehicles, setVehicles] = useState([]);
   const [drivers, setDrivers] = useState([]);
@@ -231,7 +233,7 @@ export default function AdminDashboard({ user }) {
         <div className="card" role="status" aria-live="polite">Loading {tab.toLowerCase()} data...</div>
       ) : (
       <>
-      {superAdmin && !hasOrganizationFilter && tab !== "Organizations" ? (
+      {superAdmin && !hasOrganizationFilter && tab !== "Organizations" && tab !== "Driver Reviews" ? (
         <OrganizationEmptyState
           hasOrganizations={organizations.length > 0}
           onManageOrganizations={() => setTab("Organizations")}
@@ -289,6 +291,9 @@ export default function AdminDashboard({ user }) {
       )}
       {tab === "Users" && (!superAdmin || hasOrganizationFilter) && <UsersTab key={`users-${organizationFilter}`} users={filteredUsers} organizations={scopedOrganizations} organizationAdminRequests={filteredOrganizationAdminRequests} memberRegistrationRequests={memberRegistrationRequests} currentUser={user} organizationFilter={organizationFilter} onChange={refreshAll} setError={setError} />}
       {superAdmin && tab === "Organizations" && <OrganizationsTab organizations={organizations} applications={organizationApplications} onChange={refreshAll} setError={setError} />}
+      {superAdmin && tab === "Driver Reviews" && <DriverReviewsTab setError={setError} />}
+      {!superAdmin && tab === "Driver Memberships" && user.organization_id && <DriverMembershipsTab organizationId={user.organization_id} setError={setError} />}
+      {!superAdmin && tab === "Service Listings" && user.organization_id && <ProviderServiceListingsTab setError={setError} />}
       {tab === "Alerts" && (!superAdmin || hasOrganizationFilter) && <AlertsTab alerts={filteredAlerts} onChange={refreshAll} setError={setError} />}
       {tab === "Audit" && (!superAdmin || hasOrganizationFilter) && <AuditTab users={filteredUsers} organizationFilter={organizationFilter} superAdmin={superAdmin} setError={setError} />}
       </>
@@ -2576,4 +2581,60 @@ function AlertsTab({ alerts, onChange, setError }) {
       )}
     </div>
   );
+}
+
+
+function DriverReviewsTab({ setError }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+  async function refresh() {
+    setLoading(true);
+    try { setRows(await api.getDriverReviews()); setError(""); }
+    catch (err) { setError(err.message); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { refresh(); }, []);
+  async function decide(row, decision) {
+    const reason = decision === "reject" ? window.prompt("Reason for rejection (required):") : "";
+    if (decision === "reject" && !reason?.trim()) return;
+    const evidenceChecked = decision === "approve" && window.confirm("Confirm you have independently checked this driver&apos;s identity, current license and vehicle evidence. This app does not store uploaded documents yet.");
+    if (decision === "approve" && !evidenceChecked) return;
+    setBusyId(row.user_id); setError("");
+    try { await api.reviewDriver(row.user_id, decision, reason, evidenceChecked); await refresh(); }
+    catch (err) { setError(err.message); }
+    finally { setBusyId(null); }
+  }
+  return <section className="card"><div className="section-header"><div><h2>Independent driver reviews</h2><p>Review verified-email driver profiles. This action does not create an organization membership.</p></div><button className="secondary" onClick={refresh}>Refresh</button></div>
+    {loading ? <p role="status">Loading review queue…</p> : rows.length === 0 ? <p>No driver profiles are awaiting review.</p> : <div className="table-wrap"><table><thead><tr><th>Driver</th><th>Phone</th><th>License</th><th>Expiry</th><th>Service area</th><th>Actions</th></tr></thead><tbody>{rows.map((row) => <tr key={row.user_id}><td>{row.name}<br/><small>{row.email}</small></td><td>{row.phone}</td><td>{row.license_number}</td><td>{row.license_expiry}</td><td>{row.service_area}</td><td><button disabled={busyId === row.user_id} onClick={() => decide(row, "approve")}>Approve</button> <button className="secondary" disabled={busyId === row.user_id} onClick={() => decide(row, "reject")}>Reject</button></td></tr>)}</tbody></table></div>}
+    <p className="hint-text">Uploaded identity and license evidence are not yet supported by a private document store; verify evidence through the approved operational process before approval.</p>
+  </section>;
+}
+
+function DriverMembershipsTab({ organizationId, setError }) {
+  const [rows, setRows] = useState([]);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function refresh() { try { setRows(await api.getOrganizationDriverMemberships(organizationId)); setError(""); } catch (err) { setError(err.message); } }
+  useEffect(() => { refresh(); }, [organizationId]);
+  async function invite(event) { event.preventDefault(); setBusy(true); setError(""); try { await api.inviteDriver(organizationId, { email, can_view_assigned_work: true, can_manage_vehicles: false }); setEmail(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
+  async function revoke(id) { setBusy(true); try { await api.revokeDriverMembership(organizationId, id); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
+  return <section className="card"><h2>Driver memberships</h2><p>Invitations grant only the selected organization scope. They do not transfer control of a driver&apos;s independent account or listings.</p><form onSubmit={invite} className="driver-profile-form"><label>Existing driver account email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label><button disabled={busy}>Invite driver</button></form>
+    {rows.length ? <div className="table-wrap"><table><thead><tr><th>Driver</th><th>Status</th><th>Assigned work</th><th>Vehicle management</th><th>Action</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.driver_name}</td><td>{row.status}</td><td>{row.can_view_assigned_work ? "Allowed" : "No"}</td><td>{row.can_manage_vehicles ? "Allowed" : "No"}</td><td>{row.status === "active" && <button className="secondary" disabled={busy} onClick={() => revoke(row.id)}>Revoke</button>}</td></tr>)}</tbody></table></div> : <p>No drivers invited yet.</p>}</section>;
+}
+
+
+function ProviderServiceListingsTab({ setError }) {
+  const [vehicles, setVehicles] = useState([]);
+  const [listings, setListings] = useState([]);
+  const [form, setForm] = useState({ title: "Daily transport", vehicle_id: "", pickup_area: "", destination_area: "", distance_km: 5, available_seats: 1, departure_time: "07:30", return_time: "15:00", monthly_fare: 0 });
+  const [busy, setBusy] = useState(false);
+  async function refresh() { try { const [v, l] = await Promise.all([api.getProviderVehicles(), api.getProviderServiceListings()]); setVehicles(v); setListings(l); setError(""); } catch (err) { setError(err.message); } }
+  useEffect(() => { refresh(); }, []);
+  async function create(event) { event.preventDefault(); setBusy(true); try { await api.createProviderServiceListing({ ...form, vehicle_id: Number(form.vehicle_id), distance_km: Number(form.distance_km), available_seats: Number(form.available_seats), monthly_fare: Number(form.monthly_fare), service_days: ["Mon", "Tue", "Wed", "Thu", "Fri"] }); setError(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
+  async function toggle(row) { setBusy(true); try { await api.setProviderListingStatus(row.id, row.status === "active" ? "inactive" : "active"); setError(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
+  return <section className="card"><div className="section-header"><div><h2>Organization service listings</h2><p>Create draft routes from this organization&apos;s verified fleet vehicles. Monthly fare recommendations are advisory.</p></div><button className="secondary" onClick={refresh}>Refresh</button></div>
+    <form className="driver-profile-form" onSubmit={create}><div className="grid-2"><label>Listing title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label><label>Vehicle<select value={form.vehicle_id} onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })} required><option value="">Select fleet vehicle</option>{vehicles.map((v) => <option value={v.id} key={v.id}>{v.plate_number} · {v.model}</option>)}</select></label><label>Pickup area<input value={form.pickup_area} onChange={(e) => setForm({ ...form, pickup_area: e.target.value })} required /></label><label>Destination area<input value={form.destination_area} onChange={(e) => setForm({ ...form, destination_area: e.target.value })} required /></label><label>One-way distance (km)<input type="number" min="0.1" step="0.1" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} /></label><label>Available seats<input type="number" min="1" value={form.available_seats} onChange={(e) => setForm({ ...form, available_seats: e.target.value })} /></label><label>Departure<input type="time" value={form.departure_time} onChange={(e) => setForm({ ...form, departure_time: e.target.value })} /></label><label>Return<input type="time" value={form.return_time} onChange={(e) => setForm({ ...form, return_time: e.target.value })} /></label><label>Monthly fare (PKR)<input type="number" min="0" value={form.monthly_fare} onChange={(e) => setForm({ ...form, monthly_fare: e.target.value })} /></label></div><button disabled={busy || !vehicles.length}>Create draft</button></form>
+    {listings.length ? <div className="table-wrap"><table><thead><tr><th>Service</th><th>Vehicle</th><th>Coverage</th><th>Schedule</th><th>Seats</th><th>Monthly fare</th><th>Status</th><th>Action</th></tr></thead><tbody>{listings.map((row) => <tr key={row.id}><td>{row.title}</td><td>{vehicles.find((v) => v.id === row.vehicle_id)?.plate_number || row.vehicle_id}</td><td>{row.pickup_area} → {row.destination_area}</td><td>{row.service_days.join(", ")} · {row.departure_time}</td><td>{row.available_seats}</td><td>PKR {row.monthly_fare}</td><td>{row.status}</td><td><button className="secondary" disabled={busy} onClick={() => toggle(row)}>{row.status === "active" ? "Deactivate" : "Publish"}</button></td></tr>)}</tbody></table></div> : <p>No service listings yet.</p>}
+  </section>;
 }

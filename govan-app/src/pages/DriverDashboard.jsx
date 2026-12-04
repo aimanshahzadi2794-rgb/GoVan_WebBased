@@ -3,6 +3,7 @@ import { api } from "../api";
 import StatusPill from "../components/StatusPill.jsx";
 import LocationLabel from "../components/LocationLabel.jsx";
 import EmergencyPanel from "../components/EmergencyPanel.jsx";
+import DriverMarketplacePanel from "./DriverMarketplacePanel.jsx";
 
 const GPS_SEND_INTERVAL_MS = 7000;
 
@@ -287,21 +288,23 @@ export default function DriverDashboard({ user }) {
     <div className="container driver-dashboard">
       <div className="section-header">
         <div>
-          <h2>{screen === "trips" ? "Today's assigned trips" : "Driver profile"}</h2>
+          <h2>{screen === "trips" ? "Today's assigned trips" : screen === "profile" ? "Driver profile" : "Driver onboarding and marketplace"}</h2>
           <p className="driver-welcome">Welcome, {user.name}</p>
         </div>
         <div className="driver-header-actions">
-          <button className="secondary" onClick={() => setScreen(screen === "trips" ? "profile" : "trips")}>
-            {screen === "trips" ? "My profile" : "My trips"}
+          <button className="secondary" onClick={() => setScreen(screen === "trips" ? "profile" : screen === "profile" ? "marketplace" : "trips")}>
+            {screen === "trips" ? "My profile" : screen === "profile" ? "Marketplace" : "My trips"}
           </button>
         </div>
       </div>
 
       {error && <div className="error-text" role="alert">{error}</div>}
-      {loading && <div className="card hint-text" role="status">Loading today&apos;s assigned trips...</div>}
+      {loading && screen !== "marketplace" && <div className="card hint-text" role="status">Loading today&apos;s assigned trips...</div>}
       <EmergencyPanel activeTrip={activeTrip} />
 
-      {!loading && screen === "profile" ? (
+      {!loading && screen === "marketplace" ? (
+        <DriverMarketplacePanel />
+      ) : !loading && screen === "profile" ? (
         <form className="card driver-profile-form" onSubmit={saveProfile}>
           <label>
             Phone
