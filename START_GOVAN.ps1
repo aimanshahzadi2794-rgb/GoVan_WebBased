@@ -1,16 +1,21 @@
 [CmdletBinding()]
-param([string]$Serial)
+param([string]$Serial, [switch]$Demo)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $backend = Join-Path $root 'backend'
-$db = Join-Path $backend 'govan.db'
+$originalDb = Join-Path $backend 'govan.db'
+$demoDb = Join-Path $env:LOCALAPPDATA 'GoVan\demo-database\govan-demo.sqlite'
+$db = if ($Demo) { $demoDb } else { $originalDb }
 $supervisor = Join-Path $backend 'scripts\mobile_dev_server.py'
 $govanPrivate = Join-Path $env:LOCALAPPDATA 'GoVan'
 $logs = Join-Path $govanPrivate 'logs'
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
 
 if (!(Test-Path -LiteralPath $db -PathType Leaf)) {
+  if ($Demo) {
+    throw "Private demo database is missing. Initialize it with: backend\venv\Scripts\python.exe backend\scripts\demo_dataset.py --initialize"
+  }
   throw "The expected local SQLite database is missing: $db. No database was created or replaced."
 }
 if (!(Test-Path -LiteralPath $supervisor -PathType Leaf)) {
@@ -67,7 +72,7 @@ if ($existing) {
   Write-Host 'Backend: no listener found; the persistent supervisor will start it.'
 }
 
-$supervisorArgs = '"{0}" --outbox "{1}"' -f $supervisor, $resolvedOutbox
+$supervisorArgs = '"{0}" --outbox "{1}" --database "{2}"' -f $supervisor, $resolvedOutbox, $db
 if ($Serial) {
   if ($Serial -notmatch '^[A-Za-z0-9._:-]+$') { throw 'Invalid Android device identifier.' }
   $supervisorArgs += ' --serial "{0}"' -f $Serial
@@ -78,6 +83,11 @@ $findSupervisor = {
   })
 }
 $supervisorProcesses = & $findSupervisor
+if ($supervisorProcesses.Count -gt 0 -and
+    !($supervisorProcesses | Where-Object { $_.CommandLine.Contains($db) })) {
+  $mode = if ($Demo) { 'demo' } else { 'original development' }
+  throw "A GoVan supervisor is already running with another or unknown database. Stop the GoVan stack using START_GOVAN_DEMO.bat -StopOnly, then start the $mode stack."
+}
 if ($supervisorProcesses.Count -eq 0) {
   $supervisorOut = Join-Path $logs 'supervisor-stdout.log'
   $supervisorErr = Join-Path $logs 'supervisor-stderr.log'

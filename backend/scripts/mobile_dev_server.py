@@ -1,10 +1,12 @@
 """Persistent Windows supervisor for local GoVan demo services and USB forwarding."""
 import argparse
 import ctypes
+from ctypes import wintypes
 import http.client
 import os
 from pathlib import Path
 import shutil
+import secrets
 import socket
 import subprocess
 import sys
@@ -67,23 +69,38 @@ def adb(*args):
     )
 
 
-def supervise(outbox, serial):
-    mutex = ctypes.windll.kernel32.CreateMutexW(
+def supervise(outbox, serial, database_path=None):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [
+        wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR
+    ]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    mutex = kernel32.CreateMutexW(
         None, False, "Local\\GoVanMobileDevSupervisor"
     )
-    if not mutex or ctypes.windll.kernel32.GetLastError() == 183:
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    if ctypes.get_last_error() == 183:
+        kernel32.CloseHandle(mutex)
         return
     outbox = outbox.resolve(strict=True)
     private_root = PRIVATE.resolve()
     if not outbox.is_relative_to(private_root) or outbox.name != "outbox":
         raise ValueError("Select the private GoVan development outbox")
-    database = ROOT / "backend" / "govan.db"
+    database = Path(database_path or (ROOT / "backend" / "govan.db")).resolve()
     if not database.is_file():
-        raise RuntimeError("Existing local SQLite database was not found")
+        raise RuntimeError(f"Local SQLite database was not found: {database}")
+    signing_key_path = PRIVATE / "local-development-signing-key"
+    if not signing_key_path.exists():
+        signing_key_path.write_text(secrets.token_urlsafe(64), encoding="utf-8")
+    signing_key = signing_key_path.read_text(encoding="utf-8").strip()
+    if len(signing_key) < 40:
+        raise RuntimeError("Local signing key is invalid; preserve it and restore from the private GoVan config.")
 
     env = {
         **os.environ,
         "DATABASE_URL": "sqlite:///" + database.as_posix(),
+        "GOVAN_SECRET_KEY": signing_key,
         "GOVAN_ENV": "development",
         "GOVAN_AUTO_CREATE_SCHEMA": "0",
         "GOVAN_DEV_EMAIL_OUTBOX_DIR": str(outbox),
@@ -224,10 +241,11 @@ if __name__ == "__main__":
     parser.add_argument("--backend", action="store_true")
     parser.add_argument("--outbox", type=Path)
     parser.add_argument("--serial")
+    parser.add_argument("--database", type=Path, help="SQLite database to use; defaults to backend/govan.db")
     args = parser.parse_args()
     if args.backend:
         backend()
     else:
         if args.outbox is None:
             raise SystemExit("--outbox must point to the private development outbox")
-        supervise(args.outbox, args.serial)
+        supervise(args.outbox, args.serial, args.database)
