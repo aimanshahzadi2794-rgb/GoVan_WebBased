@@ -1,7 +1,4 @@
-// Set this URL to the deployed admin-web origin when publishing the website.
-// Keep the local value for development when admin-web runs on Vite's default port.
+// Local API on IPv4 loopback to match the public website origin.
 window.GOVAN_CONFIG = {
-  parentWebUrl: "http://localhost:5174",
-  adminWebUrl: "http://localhost:5173",
-  apiBaseUrl: "http://localhost:8000",
+  apiBaseUrl: "http://127.0.0.1:8000",
 };

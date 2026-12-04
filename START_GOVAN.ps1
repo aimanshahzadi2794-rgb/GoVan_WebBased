@@ -67,27 +67,37 @@ if ($existing) {
   Write-Host 'Backend: no listener found; the persistent supervisor will start it.'
 }
 
-$arguments = '"{0}" --outbox "{1}"' -f $supervisor, $resolvedOutbox
+$supervisorArgs = '"{0}" --outbox "{1}"' -f $supervisor, $resolvedOutbox
 if ($Serial) {
   if ($Serial -notmatch '^[A-Za-z0-9._:-]+$') { throw 'Invalid Android device identifier.' }
-  $arguments += ' --serial "{0}"' -f $Serial
+  $supervisorArgs += ' --serial "{0}"' -f $Serial
 }
-$taskName = 'GoVan Local Mobile Demo'
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute $python -Argument $arguments -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
-$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName $taskName -Action $action -Settings $settings -Trigger $trigger -Principal $principal -Force | Out-Null
-Start-ScheduledTask -TaskName $taskName
-$supervisorPid = 'Task Scheduler'
+$findSupervisor = {
+  @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.CommandLine -and $_.CommandLine.Contains($supervisor) -and $_.CommandLine -notmatch ' --backend(?:\s|$)'
+  })
+}
+$supervisorProcesses = & $findSupervisor
+if ($supervisorProcesses.Count -eq 0) {
+  $supervisorOut = Join-Path $logs 'supervisor-stdout.log'
+  $supervisorErr = Join-Path $logs 'supervisor-stderr.log'
+  $startedSupervisor = Start-Process -FilePath $python -ArgumentList $supervisorArgs -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput $supervisorOut -RedirectStandardError $supervisorErr -PassThru
+  Start-Sleep -Seconds 2
+  $supervisorProcesses = & $findSupervisor
+  if ($supervisorProcesses.Count -eq 0 -and !(Get-Process -Id $startedSupervisor.Id -ErrorAction SilentlyContinue)) {
+    throw "The detached GoVan supervisor exited. Check $supervisorOut and $supervisorErr."
+  }
+  Write-Host "Persistent GoVan supervisor started independently (PID $($startedSupervisor.Id))."
+} else {
+  Write-Host "Persistent GoVan supervisor already running (PID $($supervisorProcesses[0].ProcessId)); reusing it."
+}
 
 $checks = @(
   @{Name='Backend API'; Url='http://127.0.0.1:8000/health'},
   @{Name='Admin Web / Fleet Manager'; Url='http://127.0.0.1:5173/'},
   @{Name='Parent PWA'; Url='http://127.0.0.1:5174/'},
   @{Name='Super Admin Portal'; Url='http://127.0.0.1:5175/'},
-  @{Name='Public organization enrollment'; Url='http://127.0.0.1:5500/INDEX.HTML'}
+  @{Name='Public organization enrollment'; Url='http://127.0.0.1:5500/enroll.html'}
 )
 $deadline = (Get-Date).AddSeconds(50)
 $pending = @($checks)
@@ -101,22 +111,31 @@ while ($pending.Count -gt 0 -and (Get-Date) -lt $deadline) {
 }
 if ($pending.Count -gt 0) {
   $names = ($pending | ForEach-Object Name) -join ', '
-  throw "Services did not become healthy: $names. Review $consoleErr and $logs\service-*.log."
+  throw "Services did not become healthy: $names. Review $logs\supervisor-stderr.log and $logs\service-*.log."
 }
 
+foreach ($origin in @('http://127.0.0.1:5500', 'http://localhost:5500')) {
+  $cors = Invoke-WebRequest -UseBasicParsing -Method Options -TimeoutSec 5 'http://127.0.0.1:8000/organization-applications/' -Headers @{
+    Origin=$origin
+    'Access-Control-Request-Method'='POST'
+    'Access-Control-Request-Headers'='content-type'
+  }
+  if ($cors.StatusCode -ne 200 -or $cors.Headers['Access-Control-Allow-Origin'] -ne $origin) {
+    throw "API CORS preflight failed for $origin. The exact origin must be allowlisted; wildcard credentialed CORS is not permitted."
+  }
+}
 Write-Host 'GoVan services are healthy:'
 foreach ($check in $checks) {
-  Write-Host ("  {0}  {1}" -f $check.Name, $check.Url.Replace('127.0.0.1','localhost'))
+  Write-Host ("  {0}  {1}" -f $check.Name, $check.Url)
 }
 Write-Host "Active local database: $db (SQLite; existing file reused; no migrations run)"
 Write-Host "Private service logs: $logs"
 Write-Host "Private auth status log: $(Join-Path (Split-Path $resolvedOutbox) 'mobile-auth-status.log')"
-$taskState = (Get-ScheduledTask -TaskName $taskName).State
-if ($taskState -eq 'Running') {
-  Write-Host "Persistent Windows task '$taskName' is running; it starts at user logon and refreshes ADB forwarding."
+$supervisorProcesses = & $findSupervisor
+if ($supervisorProcesses.Count -gt 0) {
+  Write-Host "Detached supervisor is active as PID $($supervisorProcesses[0].ProcessId) and continues health checks after this launcher closes."
 } else {
-  $lastResult = (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult
-  Write-Warning "Persistent Windows task state is $taskState (last exit $lastResult). Check Task Scheduler history; the local services are responding now."
+  Write-Warning 'Services respond, but the detached supervisor is not visible. Review the supervisor logs before closing this window.'
 }
 if (Test-Path -LiteralPath $adb) {
   $deviceLines = @(& $adb devices 2>$null | Where-Object { $_ -match '^\S+\s+(device|unauthorized)$' })
