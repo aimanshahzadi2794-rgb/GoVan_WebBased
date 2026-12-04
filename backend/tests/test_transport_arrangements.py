@@ -48,6 +48,11 @@ def test_search_request_capacity_and_cancellation(client):
     assert client.patch(paths[0], json={"status": "accepted"}, headers=outsider).status_code == 404
     assert client.patch(paths[0], json={"status": "accepted"}, headers=driver).status_code == 200
     assert client.get(search).json() == []
+    assert client.get(base, headers=driver).json()[1]["passenger_name"] == "alpha"
+    assert "passenger_name" not in client.get(base, headers=guardian).json()[1]
+    assert client.get(base + "/student", headers=driver).status_code == 403
+    child_headers = register_and_login(client, "unrelated-child@example.com", role="passenger")
+    assert client.get(base + "/student", headers=child_headers).json() == []
     assert client.get(base, headers=guardian).json()[1]["status"] == "accepted"
     assert client.patch(paths[1], json={"status": "accepted"}, headers=driver).status_code == 409
     assert client.patch(paths[0], json={"status": "cancelled"}, headers=guardian).status_code == 200

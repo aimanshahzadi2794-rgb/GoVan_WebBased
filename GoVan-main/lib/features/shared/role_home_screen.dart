@@ -5,6 +5,7 @@ import '../../app/theme/govan_colors.dart';
 import '../../app/widgets/govan_logo.dart';
 import 'api_auth.dart';
 import 'models.dart';
+import 'marketplace_panel.dart';
 
 typedef _Row = Map<String, dynamic>;
 
@@ -57,6 +58,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           ('Passengers', Icons.groups_rounded),
           ('Trips', Icons.route_rounded),
           ('Safety', Icons.shield_outlined),
+          ('Market', Icons.storefront_outlined),
           ('Profile', Icons.person_outline_rounded),
         ];
 
@@ -304,21 +306,28 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           _tripDetail,
         );
       }
-      return _homePage(
-        'My bookings',
-        _bookings,
-        'No bookings yet',
-        'Approved booking information will appear here.',
-        'My trips',
-        _activeTrips,
-      );
+      return [
+        StudentTransportPanel(api: _api),
+        ..._homePage(
+          'My bookings',
+          _bookings,
+          'No bookings yet',
+          'Approved booking information will appear here.',
+          'My trips',
+          _activeTrips,
+        ),
+      ];
     }
     if (_guardian) {
       if (_tab == 1) return _guardianRoutesPage();
       if (_tab == 2) return _guardianChildrenPage();
       if (_tab == 3) return _guardianBookingsPage();
-      return _guardianHomePage();
+      return [
+        MarketplacePanel(api: _api, children: _children),
+        ..._guardianHomePage(),
+      ];
     }
+    if (_tab == last - 1) return [MarketplacePanel(api: _api)];
     if (_tab == 1) {
       return _listPage(
         'Passenger assignments',

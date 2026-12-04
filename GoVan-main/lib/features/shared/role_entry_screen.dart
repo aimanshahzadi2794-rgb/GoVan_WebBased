@@ -1,3 +1,4 @@
+import 'marketplace_panel.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/auth_theme.dart';
 import '../../app/widgets/auth/auth_button.dart';
@@ -215,6 +216,48 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
+  Future<void> _driverAccount(bool verify) async {
+    final form = await marketplaceForm(
+      context,
+      verify ? 'Verify driver email' : 'Independent driver registration',
+      verify
+          ? {'Verification link or token': ''}
+          : {'Full name': '', 'Email': '', 'Password': '', 'Phone': ''},
+      secrets: {'Password', 'Verification link or token'},
+    );
+    if (form == null || !mounted) return;
+    String message;
+    try {
+      final raw = form['Verification link or token'] as String?;
+      final token = raw == null
+          ? null
+          : Uri.tryParse(raw)?.queryParameters['driver_token'] ?? raw;
+      final response = await _auth.api.request(
+        verify
+            ? '/driver-onboarding/verify-email'
+            : '/driver-onboarding/register',
+        method: 'POST',
+        data: verify
+            ? {'token': token}
+            : {
+                'name': form['Full name'],
+                'email': form['Email'],
+                'password': form['Password'],
+                'phone': form['Phone'],
+              },
+      );
+      message = verify
+          ? 'Email verified. Sign in to continue.'
+          : response.data['message'].toString();
+    } on ApiFailure catch (error) {
+      message = error.message;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Widget _buildWelcomeActions() {
     return Column(
       key: const ValueKey('welcome'),
@@ -229,6 +272,14 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           label: 'Create account',
           outlined: true,
           onPressed: () => _switchMode(_EntryMode.signup),
+        ),
+        TextButton(
+          onPressed: () => _driverAccount(false),
+          child: const Text('Register as an independent driver'),
+        ),
+        TextButton(
+          onPressed: () => _driverAccount(true),
+          child: const Text('Verify driver email'),
         ),
       ],
     );

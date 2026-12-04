@@ -160,7 +160,34 @@ def my_arrangements(db: Session = Depends(get_db), user: User = Depends(get_curr
         query = query.filter(Listing.organization_id == user.organization_id)
     else:
         raise HTTPException(403, "Transport arrangements are unavailable for this role")
-    return [output(row, listing) for row, listing in query.order_by(Arrangement.id.desc())]
+    result = []
+    for row, listing in query.order_by(Arrangement.id.desc()):
+        item = output(row, listing)
+        if row.status == "accepted" and provider_owns(user, listing):
+            passenger = db.get(User, row.passenger_id)
+            item["passenger_name"] = passenger.name if passenger else None
+        result.append(item)
+    return result
+
+
+@router.get("/arrangements/student")
+def student_arrangements(db: Session = Depends(get_db), user: User = Depends(require_role("passenger"))):
+    rows = db.query(Arrangement, Listing).join(Listing, Listing.id == Arrangement.listing_id).filter(
+        Arrangement.passenger_id == user.id, Arrangement.status == "accepted",
+    )
+    result = []
+    for row, listing in rows:
+        provider = eligible(db, listing)
+        item = output(row, listing)
+        item.update({
+            "provider_name": provider[0] if provider else None,
+            "vehicle_model": provider[1].model if provider else None,
+            "service_days": listing.service_days.split(","),
+            "departure_time": listing.departure_time,
+            "return_time": listing.return_time,
+        })
+        result.append(item)
+    return result
 
 
 @router.patch("/arrangements/{arrangement_id}")
