@@ -71,6 +71,10 @@ void main() {
       await tester.tap(find.text('Create account'));
       await tester.pumpAndSettle();
       expect(find.text('Student'), findsOneWidget);
+      expect(find.text('Parent / Guardian'), findsOneWidget);
+      expect(find.text('Organization'), findsNothing);
+      await tester.tap(find.text('Student'));
+      await tester.pumpAndSettle();
       expect(find.text('Guardian'), findsOneWidget);
       expect(find.text('Driver'), findsOneWidget);
       expect(find.text('Request to join organization'), findsOneWidget);

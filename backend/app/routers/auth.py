@@ -3,13 +3,15 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 
 from .. import models, schemas
+from ..email_service import send_action_link
+from .driver_marketplace import _limit
 from ..database import get_db
 from ..auth import hash_action_token, hash_password, verify_password, create_access_token
 from ..deps import get_current_user, log_activity
@@ -354,7 +356,8 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
 
 
 @router.post("/forgot-password")
-def forgot_password(payload: schemas.ForgotPasswordRequest, db: Session = Depends(get_db)):
+def forgot_password(payload: schemas.ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    _limit(request, "password_reset", 20, 3600)
     user = db.query(models.User).filter(
         models.User.email == payload.email,
         models.User.is_active.is_(True),
@@ -375,9 +378,8 @@ def forgot_password(payload: schemas.ForgotPasswordRequest, db: Session = Depend
             expires_at=now + timedelta(minutes=PASSWORD_RESET_EXPIRE_MINUTES),
         ))
         db.commit()
-        # Reset credentials must never be written to application logs. A
-        # configured mail provider should deliver this URL to the account owner.
-        logger.info("Password reset requested for an active account")
+        send_action_link(kind="password_reset", recipient=user.email, reference=str(user.id),
+                         token=reset_token, contact_name=user.name)
 
     return {"message": "If an active account exists for that email, a password reset link has been generated."}
 

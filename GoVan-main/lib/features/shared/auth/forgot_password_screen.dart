@@ -4,13 +4,10 @@ import '../../../app/widgets/auth/auth_button.dart';
 import '../../../app/widgets/auth/auth_field.dart';
 import '../../../app/widgets/auth/auth_scaffold.dart';
 import '../api_auth.dart';
-import 'auth_extras_service.dart';
-import 'reset_password_screen.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key, this.initialEmail, this.service});
+  const ForgotPasswordScreen({super.key, this.initialEmail});
   final String? initialEmail;
-  final AuthExtrasService? service;
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
@@ -22,7 +19,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _loading = false;
   String? _error;
 
-  AuthExtrasService get _service => widget.service ?? authExtras;
+  String? _notice;
 
   @override
   void dispose() {
@@ -35,18 +32,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _notice = null;
     });
     try {
       final email = _email.text.trim();
-      await _service.requestPasswordReset(email);
-      if (!mounted) return;
-      await Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              ResetPasswordScreen(email: email, service: widget.service),
-        ),
+      final response = await authService.api.request(
+        '/auth/forgot-password',
+        method: 'POST',
+        data: {'email': email},
       );
+      if (mounted) setState(() => _notice = response.data['message'] as String);
     } on ApiFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -58,7 +53,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     return AuthScaffold(
       title: 'Forgot Password?',
-      subtitle: "Enter your email and we'll send you a code to reset it.",
+      subtitle: "Enter your email to request a password reset link.",
       onBack: () => Navigator.maybePop(context),
       child: Form(
         key: _form,
@@ -80,6 +75,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                     : null;
               },
             ),
+            if (_notice != null) Text(_notice!),
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(
@@ -89,7 +85,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             ],
             const SizedBox(height: 24),
             AuthButton(
-              label: 'Send reset code',
+              label: 'Request reset link',
               isLoading: _loading,
               onPressed: _send,
             ),

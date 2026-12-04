@@ -83,6 +83,8 @@ class ApiClient {
             : status == 403
             ? (detail ?? 'This account is not permitted to use this service.')
             : e.type == DioExceptionType.connectionTimeout ||
+                  e.type == DioExceptionType.receiveTimeout ||
+                  e.type == DioExceptionType.sendTimeout ||
                   e.type == DioExceptionType.connectionError
             ? 'Unable to reach GoVan. Check the server and network.'
             : (detail ?? 'The server could not complete the request.'),

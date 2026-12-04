@@ -8,6 +8,7 @@ export default function Login({ onLoggedIn }) {
   const [driverToken, setDriverToken] = useState(() => new URLSearchParams(window.location.search).get("driver_token") || "");
   const [mode, setMode] = useState(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.has("guardian_token")) return "guardian-complete";
     if (params.has("reset_token")) return "reset";
     if (params.has("driver_token")) return "driver-verify";
     const requestedMode = params.get("mode");
@@ -17,6 +18,7 @@ export default function Login({ onLoggedIn }) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState("passenger");
   const [organizations, setOrganizations] = useState([]);
@@ -59,7 +61,17 @@ export default function Login({ onLoggedIn }) {
     }
     setBusy(true);
     try {
-      if (mode === "driver-register") {
+      if (mode === "guardian" || mode === "guardian-complete") {
+        const url = new URL(window.location.href);
+        const result = mode === "guardian"
+          ? await api.post("/guardian-onboarding/request", { email })
+          : await api.post("/guardian-onboarding/complete", { name, password, token: url.searchParams.get("guardian_token") });
+        url.searchParams.delete("guardian_token");
+        window.history.replaceState({}, "", url);
+        setPassword("");
+        setNotice(result.message);
+        setMode("login");
+      } else if (mode === "driver-register") {
         const result = await api.registerIndependentDriver({ name, email, password, phone });
         setPassword("");
         setNotice(result.message);
@@ -138,6 +150,9 @@ export default function Login({ onLoggedIn }) {
           </div>
         </div>
         <p className="sub">
+          {mode === "guardian" && "Create an independent guardian account"}
+          {mode === "guardian-complete" && "Finish guardian registration"}
+          {mode === "choose" && "Choose your account type"}
           {mode === "login" && "Sign in to your dashboard"}
           {mode === "register" && "Request access to an organization"}
           {mode === "driver-register" && "Register as an independent driver"}
@@ -146,29 +161,36 @@ export default function Login({ onLoggedIn }) {
           {mode === "reset" && "Choose a new password for your account"}
         </p>
 
-        <form onSubmit={submit}>
-          {(mode === "register" || mode === "driver-register") && (
+        {mode === "choose" ? <div className="auth-switch">
+          <button onClick={() => setMode("guardian")}>Parent / Guardian</button>
+          <button onClick={() => { setRole("passenger"); setMode("register"); }}>Student</button>
+          <button onClick={() => setMode("driver-register")}>Driver</button>
+          <button onClick={() => setMode("register")}>Join an organization</button>
+          <button onClick={() => setMode("login")}>Back to sign in</button>
+        </div> : <form onSubmit={submit}>
+          {(mode === "guardian-complete" || mode === "register" || mode === "driver-register") && (
             <div className="field">
               <label>Full name</label>
               <input value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
           )}
-          {mode !== "reset" && mode !== "driver-verify" && (
+          {mode !== "guardian-complete" && mode !== "reset" && mode !== "driver-verify" && (
             <div className="field">
               <label>Email</label>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
           )}
-          {(mode === "login" || mode === "register" || mode === "driver-register" || mode === "reset") && (
+          {(mode === "guardian-complete" || mode === "login" || mode === "register" || mode === "driver-register" || mode === "reset") && (
             <div className="field">
               <label>{mode === "reset" ? "New password" : "Password"}</label>
               <input
-                type="password"
-                minLength={mode === "reset" ? 8 : mode === "driver-register" ? 10 : undefined}
+                type={showPassword ? "text" : "password"}
+                minLength={mode === "reset" ? 8 : ["driver-register", "guardian-complete"].includes(mode) ? 10 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
+              <button type="button" aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Hide password" : "Show password"}</button>
             </div>
           )}
           {mode === "reset" && (
@@ -225,6 +247,8 @@ export default function Login({ onLoggedIn }) {
           <button type="submit" disabled={busy || (mode === "register" && (organizationsLoading || !organizationId))} style={{ width: "100%" }}>
             {busy
               ? "Please wait..."
+              : mode === "guardian" ? "Send verification email"
+              : mode === "guardian-complete" ? "Create guardian account"
               : mode === "login"
                 ? "Log in"
                 : mode === "register"
@@ -237,15 +261,14 @@ export default function Login({ onLoggedIn }) {
                     ? "Request reset link"
                     : "Reset password"}
           </button>
-        </form>
+        </form>}
 
         {mode === "login" && (
           <>
             <button type="button" className="secondary" style={{ width: "100%", marginTop: 10 }} onClick={() => { setError(""); setNotice(""); setMode("forgot"); }}>Forgot password?</button>
-            <button type="button" className="secondary" style={{ width: "100%", marginTop: 8 }} onClick={() => { setError(""); setNotice(""); setMode("driver-register"); }}>Register as an independent driver</button>
           </>
         )}
-        {(mode === "forgot" || mode === "reset" || mode === "driver-register" || mode === "driver-verify") && (
+        {(mode === "guardian" || mode === "guardian-complete" || mode === "forgot" || mode === "reset" || mode === "driver-register" || mode === "driver-verify") && (
           <button
             type="button"
             className="secondary"
@@ -258,7 +281,7 @@ export default function Login({ onLoggedIn }) {
         {mode === "login" && (
           <p className="auth-switch">
             Don&apos;t have an account?{" "}
-            <button type="button" onClick={() => { setError(""); setNotice(""); setMode("register"); }}>
+            <button type="button" onClick={() => { setError(""); setNotice(""); setMode("choose"); }}>
               Sign up
             </button>
           </p>

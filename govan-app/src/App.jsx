@@ -10,7 +10,7 @@ import OfflineBanner from "./components/OfflineBanner.jsx";
 
 export default function App() {
   const [user, setUser] = useState(() => (
-    new URLSearchParams(window.location.search).has("reset_token")
+    ["reset_token", "guardian_token", "driver_token"].some(key => new URLSearchParams(window.location.search).has(key))
       ? null
       : api.currentUser()
   ));

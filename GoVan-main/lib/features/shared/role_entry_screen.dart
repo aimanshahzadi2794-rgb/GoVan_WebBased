@@ -32,6 +32,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
   final _loginForm = GlobalKey<FormState>();
   final _signupForm = GlobalKey<FormState>();
 
+  bool _institutional = false;
   bool _loading = false;
   bool _organizationsLoading = false;
   String? _error;
@@ -56,9 +57,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       _error = null;
       _notice = null;
     });
-    if (next == _EntryMode.signup && _organizations.isEmpty) {
-      _loadOrganizations();
-    }
+    if (next == _EntryMode.signup) _institutional = false;
   }
 
   Future<void> _loadOrganizations() async {
@@ -273,14 +272,6 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           outlined: true,
           onPressed: () => _switchMode(_EntryMode.signup),
         ),
-        TextButton(
-          onPressed: () => _driverAccount(false),
-          child: const Text('Register as an independent driver'),
-        ),
-        TextButton(
-          onPressed: () => _driverAccount(true),
-          child: const Text('Verify driver email'),
-        ),
       ],
     );
   }
@@ -360,7 +351,62 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
+  void _joinOrganization(UserRole role) {
+    setState(() {
+      _institutional = true;
+      _signupRole = role;
+    });
+    _loadOrganizations();
+  }
+
+  Future<void> _guardianAccount() async {
+    final form = await marketplaceForm(
+      context,
+      'Parent / Guardian registration',
+      {'Email': ''},
+    );
+    if (form == null || !mounted) return;
+    String message;
+    try {
+      final response = await _auth.api.request(
+        '/guardian-onboarding/request',
+        method: 'POST',
+        data: {'email': form['Email']},
+      );
+      message = response.data['message'] as String;
+    } on ApiFailure catch (error) {
+      message = error.message;
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
   Widget _buildSignupForm() {
+    if (!_institutional) {
+      return Column(
+        key: const ValueKey('signup-role'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AuthButton(label: 'Parent / Guardian', onPressed: _guardianAccount),
+          AuthButton(
+            label: 'Student',
+            onPressed: () => _joinOrganization(UserRole.student),
+          ),
+          AuthButton(label: 'Driver', onPressed: () => _driverAccount(false)),
+          TextButton(
+            onPressed: () => _driverAccount(true),
+            child: const Text('Verify driver email'),
+          ),
+          TextButton(
+            onPressed: () => _joinOrganization(UserRole.guardian),
+            child: const Text('Join an organization'),
+          ),
+        ],
+      );
+    }
     return Column(
       key: const ValueKey('signup'),
       crossAxisAlignment: CrossAxisAlignment.stretch,

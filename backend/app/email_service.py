@@ -25,6 +25,8 @@ def _delivery_configuration(kind: str):
     link_var = {
         "organization_verification": "GOVAN_ORG_VERIFICATION_URL",
         "fleet_manager_activation": "GOVAN_MANAGER_ACTIVATION_URL",
+        "password_reset": "GOVAN_DRIVER_VERIFICATION_URL",
+        "guardian_enrollment": "GOVAN_DRIVER_VERIFICATION_URL",  # Both links open the public PWA.
         "driver_email_verification": "GOVAN_DRIVER_VERIFICATION_URL",
     }[kind]
     host = os.getenv("GOVAN_SMTP_HOST", "").strip()
@@ -67,13 +69,19 @@ def send_action_link(
     elif kind == "fleet_manager_activation":
         subject = "Activate your GoVan Fleet Manager account"
         intro = "Set your password using this one-time activation link. The account cannot sign in before activation."
+    elif kind == "password_reset":
+        subject = "Reset your GoVan password"
+        intro = "Use this link to choose a new password for your account."
+    elif kind == "guardian_enrollment":
+        subject = "Create your GoVan guardian account"
+        intro = "Confirm your email and choose your password to create an independent guardian account."
     elif kind == "driver_email_verification":
         subject = "Verify your GoVan driver account"
         intro = "Verify this email address to continue driver onboarding. Verification does not approve your driver profile."
     else:
         raise ValueError("Unsupported secure email action")
 
-    link = _token_link(link_base, reference, token, "driver_token" if kind == "driver_email_verification" else "token")
+    link = _token_link(link_base, reference, token, {"driver_email_verification": "driver_token", "guardian_enrollment": "guardian_token", "password_reset": "reset_token"}.get(kind, "token"))
     message = EmailMessage()
     message["Subject"] = subject
     message["From"] = sender

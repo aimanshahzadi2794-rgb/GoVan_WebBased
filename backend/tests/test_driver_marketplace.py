@@ -159,3 +159,22 @@ def test_organization_owned_listing_requires_approved_org_and_scoped_vehicle(cli
     assert client.patch(f"/marketplace/service-listings/{created.json()['id']}/status", headers=other_headers, json={"status":"inactive"}).status_code==404
     payload.update({"organization_id":pending_id,"vehicle_id":vehicle_id})
     assert client.post("/marketplace/service-listings", headers=other_headers, json=payload).status_code==404
+
+
+def test_guardian_enrollment_requires_inbox_and_grants_no_child_or_org(client, monkeypatch):
+    delivered = {}
+    monkeypatch.setattr(driver_marketplace, "send_action_link", lambda **kwargs: delivered.update(kwargs))
+    email = "independent@example.com"
+    assert client.post("/guardian-onboarding/request", json={"email": email}).status_code == 202
+    payload = {"name": "Synthetic Guardian", "password": "guardian-pass-123", "token": "wrong" * 8}
+    assert client.post("/guardian-onboarding/complete", json=payload).status_code == 400
+    payload["token"] = delivered["token"]
+    assert client.get("/auth/me", headers={"Authorization": "Bearer " + payload["token"]}).status_code == 401
+    assert client.post("/guardian-onboarding/complete", json=payload).status_code == 201
+    assert client.post("/guardian-onboarding/complete", json=payload).status_code == 409
+    login = client.post("/auth/login", data={"username": email, "password": payload["password"]})
+    assert login.status_code == 200
+    user = login.json()["user"]
+    assert user["role"] == "guardian" and user["organization_id"] is None
+    with TestingSessionLocal() as db:
+        assert db.query(models.GuardianLink).filter_by(guardian_id=user["id"]).count() == 0

@@ -5,6 +5,8 @@ import secrets
 import time
 from threading import Lock
 
+from jose import JWTError, jwt
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import func
@@ -12,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models
-from ..auth import generate_action_token, hash_action_token, hash_password
+from ..auth import ALGORITHM, SECRET_KEY, generate_action_token, hash_action_token, hash_password
 from ..database import get_db
 from .transport_arrangements import lock_capacity
 from ..deps import get_current_user, log_activity, require_organization_manager, require_role, require_super_admin
@@ -34,6 +36,51 @@ def _limit(request: Request, bucket: str, limit: int, window: int):
         if len(events) >= limit:
             raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
         events.append(now)
+
+
+class GuardianEmail(BaseModel):
+    email: EmailStr
+
+
+class GuardianEnrollment(BaseModel):
+    token: str = Field(min_length=24, max_length=2048)
+    name: str = Field(min_length=2, max_length=160)
+    password: str = Field(min_length=10, max_length=72)
+
+
+@router.post("/guardian-onboarding/request", status_code=202)
+def request_guardian_email(payload: GuardianEmail, request: Request, db: Session = Depends(get_db)):
+    _limit(request, "guardian_register", 5, 3600)
+    email = str(payload.email).lower()
+    if not db.query(models.User.id).filter(func.lower(models.User.email) == email).first():
+        token = jwt.encode({"aud": "guardian-enrollment", "email": email,
+                            "exp": datetime.now(timezone.utc) + EMAIL_TTL}, SECRET_KEY, algorithm=ALGORITHM)
+        send_action_link(kind="guardian_enrollment", recipient=email, reference="guardian",
+                         token=token, contact_name="parent or guardian")
+    return {"message": "If eligible, check your email to finish creating your guardian account."}
+
+
+@router.post("/guardian-onboarding/complete", status_code=201)
+def complete_guardian(payload: GuardianEnrollment, request: Request, db: Session = Depends(get_db)):
+    _limit(request, "guardian_complete", 10, 300)
+    try:
+        claims = jwt.decode(payload.token, SECRET_KEY, algorithms=[ALGORITHM], audience="guardian-enrollment",
+                            options={"require_aud": True, "require_exp": True})
+        email = claims["email"]
+    except (JWTError, KeyError):
+        raise HTTPException(status_code=400, detail="Invalid or expired guardian enrollment link")
+    if len(payload.password.encode()) > 72 or len(payload.name.strip()) < 2:
+        raise HTTPException(status_code=422, detail="Check your name and password length")
+    if db.query(models.User.id).filter(func.lower(models.User.email) == email).first():
+        raise HTTPException(status_code=409, detail="This account already exists. Please sign in.")
+    db.add(models.User(name=payload.name.strip(), email=email, hashed_password=hash_password(payload.password),
+                       role=models.UserRole.guardian, organization_id=None, is_active=True))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This account already exists. Please sign in.")
+    return {"message": "Guardian account created. You can sign in."}
 
 
 class DriverSignup(BaseModel):

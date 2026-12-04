@@ -161,6 +161,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Create Your Account'), findsOneWidget);
+    expect(find.text('Parent / Guardian'), findsOneWidget);
+    await tester.tap(find.text('Join an organization'));
+    await tester.pumpAndSettle();
     expect(find.text('I am a'), findsOneWidget);
 
     // Select Guardian role
