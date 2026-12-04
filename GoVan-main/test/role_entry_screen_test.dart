@@ -65,7 +65,7 @@ void main() {
     expect(find.textContaining('Move through your day'), findsOneWidget);
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
     expect(find.text('Enter Demo Mode'), findsNothing);
   });
@@ -82,6 +82,7 @@ void main() {
         throw ApiFailure('Unavailable');
       });
       await tester.pumpWidget(app(auth));
+      await tester.ensureVisible(find.text('Create account'));
       await tester.tap(find.text('Create account'));
       await tester.pumpAndSettle();
       expect(find.text('Student'), findsOneWidget);
@@ -119,6 +120,6 @@ void main() {
       find.text('Your signup request is awaiting organization admin approval.'),
       findsOneWidget,
     );
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
   });
 }

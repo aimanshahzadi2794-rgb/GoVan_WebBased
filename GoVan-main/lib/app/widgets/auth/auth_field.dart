@@ -40,7 +40,7 @@ class _AuthFieldState extends State<AuthField> {
 
   OutlineInputBorder _border(Color color, [double width = 1]) =>
       OutlineInputBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: color, width: width),
       );
 
@@ -83,6 +83,7 @@ class _AuthFieldState extends State<AuthField> {
             errorStyle: const TextStyle(color: AuthColors.error, fontSize: 12),
             suffixIcon: widget.isPassword
                 ? IconButton(
+                    tooltip: _obscure ? 'Show password' : 'Hide password',
                     onPressed: () => setState(() => _obscure = !_obscure),
                     icon: Icon(
                       _obscure

@@ -7,19 +7,19 @@ import 'package:google_fonts/google_fonts.dart';
 class AuthColors {
   AuthColors._();
 
-  static const primary = Color(0xFF3F72E8);
-  static const heading = Color(0xFF0E1330);
-  static const body = Color(0xFF8189A3);
-  static const field = Color(0xFFF6F7FB);
-  static const fieldBorder = Color(0xFFE5E8F2);
-  static const error = Color(0xFFDA5C61);
-  static const success = Color(0xFF1FA971);
-  static const bgTop = Color(0xFFDFF3FF);
+  static const primary = Color(0xFF087F83);
+  static const heading = Color(0xFF102A43);
+  static const body = Color(0xFF52677B);
+  static const field = Color(0xFFF5F8FC);
+  static const fieldBorder = Color(0xFFD9E4EB);
+  static const error = Color(0xFFB42338);
+  static const success = Color(0xFF087F70);
+  static const bgTop = Color(0xFFE8F7F8);
 
   static const background = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFDFF3FF), Color(0xFFCBD8FF), Color(0xFFF3F4FF)],
+    colors: [Color(0xFFE8F7F8), Color(0xFFF5F8FC), Color(0xFFFFFFFF)],
     stops: [0.0, 0.5, 1.0],
   );
 }
@@ -34,11 +34,8 @@ class AuthText {
     color: AuthColors.heading,
   );
 
-  static TextStyle get subtitle => GoogleFonts.poppins(
-    fontSize: 13.5,
-    height: 1.5,
-    color: AuthColors.body,
-  );
+  static TextStyle get subtitle =>
+      GoogleFonts.poppins(fontSize: 13.5, height: 1.5, color: AuthColors.body);
 
   static TextStyle get label => GoogleFonts.poppins(
     fontSize: 13,
@@ -53,7 +50,7 @@ class AuthText {
   );
 
   static TextStyle get hint =>
-      GoogleFonts.poppins(fontSize: 14, color: const Color(0xFFA7ADC2));
+      GoogleFonts.poppins(fontSize: 14, color: const Color(0xFF687C8E));
 
   static TextStyle get button =>
       GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w600);

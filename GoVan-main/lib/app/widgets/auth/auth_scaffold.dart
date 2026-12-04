@@ -46,14 +46,25 @@ class AuthScaffold extends StatelessWidget {
                       height: 48,
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: onBack == null ? null : _BackButton(onBack!),
+                        child: onBack == null
+                            ? const Text(
+                                'GOVAN  /  SCHOOL TRANSPORT',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 1.2,
+                                  color: AuthColors.primary,
+                                ),
+                              )
+                            : _BackButton(onBack!),
                       ),
                     ),
                     if (topBanner != null) ...[
                       topBanner!,
                       const SizedBox(height: 12),
                     ],
-                    const Center(
+                    const Align(
+                      alignment: Alignment.centerLeft,
                       child: GoVanLogo(
                         size: GoVanLogoSize.medium,
                         brightness: Brightness.dark,
@@ -62,20 +73,28 @@ class AuthScaffold extends StatelessWidget {
                     const SizedBox(height: 18),
                     Text(
                       title,
-                      textAlign: TextAlign.center,
+                      textAlign: TextAlign.start,
                       style: AuthText.title,
                     ),
                     const SizedBox(height: 8),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: EdgeInsets.zero,
                       child: Text(
                         subtitle,
-                        textAlign: TextAlign.center,
+                        textAlign: TextAlign.start,
                         style: AuthText.subtitle,
                       ),
                     ),
                     const SizedBox(height: 28),
-                    child,
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AuthColors.fieldBorder),
+                      ),
+                      child: child,
+                    ),
                     if (footer != null) ...[
                       const SizedBox(height: 24),
                       footer!,
@@ -103,8 +122,8 @@ class _BackButton extends StatelessWidget {
       customBorder: const CircleBorder(),
       onTap: onTap,
       child: const SizedBox(
-        width: 40,
-        height: 40,
+        width: 48,
+        height: 48,
         child: Icon(
           Icons.arrow_back_rounded,
           size: 20,

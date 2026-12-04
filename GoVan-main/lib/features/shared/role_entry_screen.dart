@@ -1,4 +1,3 @@
-import 'marketplace_panel.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/auth_theme.dart';
 import '../../app/widgets/auth/auth_button.dart';
@@ -167,12 +166,12 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         'School transport coordination for families, students and drivers.',
       ),
       _EntryMode.login => (
-        'Welcome Back',
-        'Sign in to access all the smart features',
+        'Welcome back.',
+        'Sign in to your GoVan account to continue.',
       ),
       _EntryMode.signup => (
-        'Create Your Account',
-        'Join GoVan as a student, guardian, or driver',
+        'Create your account.',
+        'Choose how you use GoVan.',
       ),
     };
 
@@ -215,8 +214,20 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
+  Future<Map<String, dynamic>?> _authForm(
+    BuildContext context,
+    String title,
+    Map<String, String> fields, {
+    Set<String> secrets = const {},
+  }) => Navigator.of(context).push<Map<String, dynamic>>(
+    MaterialPageRoute(
+      builder: (_) =>
+          _RegistrationForm(title: title, fields: fields, secrets: secrets),
+    ),
+  );
+
   Future<void> _driverAccount(bool verify) async {
-    final form = await marketplaceForm(
+    final form = await _authForm(
       context,
       verify ? 'Verify driver email' : 'Independent driver registration',
       verify
@@ -262,6 +273,20 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       key: const ValueKey('welcome'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const Icon(Icons.route_rounded, size: 52, color: AuthColors.primary),
+        const SizedBox(height: 12),
+        Text(
+          'One platform for school journeys',
+          textAlign: TextAlign.center,
+          style: AuthText.label.copyWith(fontSize: 16),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Find transport, coordinate rides and stay informed.',
+          textAlign: TextAlign.center,
+          style: AuthText.subtitle,
+        ),
+        const SizedBox(height: 24),
         AuthButton(
           label: 'Sign in',
           onPressed: () => _switchMode(_EntryMode.login),
@@ -289,7 +314,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
               AuthField(
                 controller: _email,
                 label: 'Email address',
-                hint: 'name@school.edu',
+                hint: 'you@example.com',
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
@@ -360,11 +385,9 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
   }
 
   Future<void> _guardianAccount() async {
-    final form = await marketplaceForm(
-      context,
-      'Parent / Guardian registration',
-      {'Email': ''},
-    );
+    final form = await _authForm(context, 'Parent / Guardian registration', {
+      'Email': '',
+    });
     if (form == null || !mounted) return;
     String message;
     try {
@@ -384,18 +407,82 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     }
   }
 
+  Widget _roleOption(
+    String title,
+    String detail,
+    IconData icon,
+    VoidCallback action,
+  ) => Material(
+    color: AuthColors.field,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: const BorderSide(color: AuthColors.fieldBorder),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: action,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE1F4F3),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: AuthColors.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AuthText.label.copyWith(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(detail, style: AuthText.caption),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: AuthColors.primary),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _buildSignupForm() {
     if (!_institutional) {
       return Column(
         key: const ValueKey('signup-role'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AuthButton(label: 'Parent / Guardian', onPressed: _guardianAccount),
-          AuthButton(
-            label: 'Student',
-            onPressed: () => _joinOrganization(UserRole.student),
+          _roleOption(
+            'Parent / Guardian',
+            'Find and monitor transport for your child.',
+            Icons.family_restroom_rounded,
+            _guardianAccount,
           ),
-          AuthButton(label: 'Driver', onPressed: () => _driverAccount(false)),
+          const SizedBox(height: 10),
+          _roleOption(
+            'Student',
+            'Join your school or institution.',
+            Icons.school_rounded,
+            () => _joinOrganization(UserRole.student),
+          ),
+          const SizedBox(height: 10),
+          _roleOption(
+            'Driver',
+            'Register as an independent transport provider.',
+            Icons.directions_bus_rounded,
+            () => _driverAccount(false),
+          ),
           TextButton(
             onPressed: () => _driverAccount(true),
             child: const Text('Verify driver email'),
@@ -450,7 +537,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
               AuthField(
                 controller: _email,
                 label: 'Email address',
-                hint: 'name@school.edu',
+                hint: 'you@example.com',
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.email],
@@ -538,8 +625,8 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
-  Widget _switchRow(String text, String action, VoidCallback onTap) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
+  Widget _switchRow(String text, String action, VoidCallback onTap) => Wrap(
+    alignment: WrapAlignment.center,
     children: [
       Text(text, style: AuthText.caption.copyWith(fontSize: 13)),
       GestureDetector(
@@ -700,6 +787,78 @@ class _RoleChip extends StatelessWidget {
               color: selected ? Colors.white : AuthColors.heading,
             ),
           ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _RegistrationForm extends StatefulWidget {
+  const _RegistrationForm({
+    required this.title,
+    required this.fields,
+    required this.secrets,
+  });
+  final String title;
+  final Map<String, String> fields;
+  final Set<String> secrets;
+  @override
+  State<_RegistrationForm> createState() => _RegistrationFormState();
+}
+
+class _RegistrationFormState extends State<_RegistrationForm> {
+  final _key = GlobalKey<FormState>();
+  late final Map<String, TextEditingController> _controllers = widget.fields
+      .map((key, value) => MapEntry(key, TextEditingController(text: value)));
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_key.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      _controllers.map<String, dynamic>(
+        (key, controller) => MapEntry(
+          key,
+          widget.secrets.contains(key)
+              ? controller.text
+              : controller.text.trim(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AuthScaffold(
+    title: widget.title,
+    subtitle: 'Enter your details to continue with GoVan.',
+    onBack: () => Navigator.maybePop(context),
+    child: Form(
+      key: _key,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in _controllers.entries) ...[
+            AuthField(
+              controller: entry.value,
+              label: entry.key,
+              isPassword: widget.secrets.contains(entry.key),
+              keyboardType: entry.key == 'Email'
+                  ? TextInputType.emailAddress
+                  : entry.key == 'Phone'
+                  ? TextInputType.phone
+                  : TextInputType.text,
+              validator: (value) =>
+                  value == null || value.trim().isEmpty ? 'Required' : null,
+            ),
+            const SizedBox(height: 16),
+          ],
+          AuthButton(label: 'Continue', onPressed: _submit),
         ],
       ),
     ),

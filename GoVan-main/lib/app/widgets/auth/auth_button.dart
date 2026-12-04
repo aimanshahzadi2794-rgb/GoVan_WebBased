@@ -21,7 +21,9 @@ class AuthButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = onPressed != null && !isLoading;
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(28));
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    );
 
     final content = isLoading
         ? SizedBox(
@@ -35,7 +37,10 @@ class AuthButton extends StatelessWidget {
         : Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (icon != null) ...[Icon(icon, size: 19), const SizedBox(width: 8)],
+              if (icon != null) ...[
+                Icon(icon, size: 19),
+                const SizedBox(width: 8),
+              ],
               Flexible(
                 child: Text(
                   label,
@@ -50,7 +55,7 @@ class AuthButton extends StatelessWidget {
     if (outlined) {
       return SizedBox(
         width: double.infinity,
-        height: 56,
+        height: 58,
         child: OutlinedButton(
           onPressed: enabled ? onPressed : null,
           style: OutlinedButton.styleFrom(
@@ -67,13 +72,13 @@ class AuthButton extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      height: 56,
+      height: 58,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: enabled
             ? [
                 BoxShadow(
-                  color: AuthColors.primary.withValues(alpha: .28),
+                  color: AuthColors.primary.withValues(alpha: .12),
                   blurRadius: 18,
                   offset: const Offset(0, 8),
                 ),

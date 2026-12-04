@@ -157,10 +157,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // Navigate from welcome -> Create account
+    await tester.ensureVisible(find.text('Create account'));
     await tester.tap(find.text('Create account'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Create Your Account'), findsOneWidget);
+    expect(find.text('Create your account.'), findsOneWidget);
     expect(find.text('Parent / Guardian'), findsOneWidget);
     await tester.tap(find.text('Join an organization'));
     await tester.pumpAndSettle();
@@ -194,7 +195,7 @@ void main() {
 
     // Displays real error, does not navigate
     expect(find.text('Email already registered'), findsOneWidget);
-    expect(find.text('Create Your Account'), findsOneWidget);
+    expect(find.text('Create your account.'), findsOneWidget);
 
     // Switch from Signup -> Login
     final signInLink = find.text('Sign in').last;
@@ -202,7 +203,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(signInLink);
     await tester.pumpAndSettle();
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Welcome back.'), findsOneWidget);
   });
 
   testWidgets('GoVanLogo renders official logo asset and fallback slot', (
