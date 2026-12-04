@@ -36,6 +36,19 @@ def resolve_database_url(value: str | None = None) -> URL:
         )
     elif not url.drivername.startswith("sqlite") and not url.drivername.startswith("postgresql+"):
         raise ValueError(f"Unsupported DATABASE_URL driver: {url.drivername}")
+
+    if url.get_backend_name() == "postgresql" and url.host not in {
+        "localhost", "127.0.0.1", "::1"
+    }:
+        # Database credentials and personal data must never cross an unencrypted
+        # remote connection. `require` encrypts traffic; verify-ca/full also
+        # validate the server certificate when a CA bundle is configured.
+        sslmode = str(url.query.get("sslmode", "")).lower()
+        if sslmode not in {"require", "verify-ca", "verify-full"}:
+            raise ValueError(
+                "Remote PostgreSQL DATABASE_URL requires sslmode=require, "
+                "sslmode=verify-ca, or sslmode=verify-full."
+            )
     return url
 
 

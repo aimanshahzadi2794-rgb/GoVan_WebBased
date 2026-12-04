@@ -9,7 +9,7 @@ import enum
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    Column, Integer, String, Float, Boolean, DateTime, Date, ForeignKey, Enum, Text, JSON,
+    Column, Integer, String, Float, Boolean, DateTime, Date, ForeignKey, Enum, Text, JSON, false,
     UniqueConstraint, Index, CheckConstraint, text,
 )
 from sqlalchemy.orm import relationship
@@ -44,7 +44,7 @@ class Organization(Base):
     contact_email = Column(String, nullable=True)
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     verification_status = Column(String, nullable=True)
     service_areas_text = Column(Text, nullable=True)
     subscription_plan = Column(String, nullable=True)
@@ -207,7 +207,7 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     role = Column(Enum(UserRole), nullable=False, default=UserRole.passenger)
     is_active = Column(Boolean, nullable=False, default=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     license_number = Column(String, nullable=True)
     phone = Column(String, nullable=True)
@@ -293,7 +293,7 @@ class GuardianLink(Base):
     guardian_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     passenger_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     relationship_label = Column("relationship", String, nullable=False)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
 
     guardian = relationship("User", foreign_keys=[guardian_id], back_populates="guardian_links")
     passenger = relationship("User", foreign_keys=[passenger_id], back_populates="passenger_links")
@@ -317,7 +317,7 @@ class Vehicle(Base):
     next_service_due = Column(Date, nullable=True)
     status = Column(String, default="active")  # active | inactive
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     source_status = Column(String, nullable=True)
     source_available_seats = Column(Integer, nullable=True)
     organization = relationship("Organization", back_populates="vehicles")
@@ -374,7 +374,7 @@ class Route(Base):
     days_of_week = Column(JSON, nullable=False, default=list)
     valid_from = Column(Date, nullable=True)
     valid_to = Column(Date, nullable=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     organization_id = Column(Integer, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
     organization = relationship("Organization", back_populates="routes")
 
@@ -417,7 +417,7 @@ class Trip(Base):
     last_lng = Column(Float, nullable=True)
     last_accuracy = Column(Float, nullable=True)
     last_location_at = Column(DateTime, nullable=True)
-    is_simulated = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_simulated = Column(Boolean, nullable=False, default=False, server_default=false())
 
     route = relationship("Route", back_populates="trips")
     driver = relationship("User")
@@ -440,7 +440,7 @@ class TripLocation(Base):
     heading = Column(Float, nullable=True)
     road_segment_id = Column(String, nullable=True)
     distance_remaining_km = Column(Float, nullable=True)
-    is_simulated = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_simulated = Column(Boolean, nullable=False, default=False, server_default=false())
 
     trip = relationship("Trip", back_populates="locations")
 
@@ -491,7 +491,7 @@ class Booking(Base):
     requested_dropoff = Column(String, nullable=True)
     source_status = Column(String, nullable=True)
     synthetic_fare = Column(Float, nullable=True)
-    is_synthetic = Column(Boolean, nullable=False, default=False, server_default="0")
+    is_synthetic = Column(Boolean, nullable=False, default=False, server_default=false())
     decision_at = Column(DateTime, nullable=True)
     approved_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     rejection_reason = Column(Text, nullable=True)
