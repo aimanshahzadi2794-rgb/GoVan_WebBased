@@ -54,7 +54,14 @@ def make_clone(reset=False):
     cfg=Config(str(BACKEND/"alembic.ini")); cfg.set_main_option("sqlalchemy.url",os.environ["DATABASE_URL"])
     head=ScriptDirectory.from_config(cfg).get_current_head()
     if revision != head:
-        raise SystemExit(f"Demo clone revision {revision} differs from code head {head}; migrate only this demo database first.")
+        # Upgrade only the isolated demo clone. Never point Alembic at the
+        # repository's source database, which remains a read-only clone source.
+        from alembic import command
+        command.upgrade(cfg,"head")
+        with sqlite3.connect(f"file:{DATABASE.as_posix()}?mode=ro",uri=True) as d:
+            revision=d.execute("select version_num from alembic_version").fetchone()[0]
+        if revision != head:
+            raise SystemExit(f"Demo clone migration stopped at {revision}; expected {head}.")
     global models, hash_password, SessionLocal
     from app import models
     from app.auth import hash_password
@@ -184,7 +191,10 @@ def seed():
         get_or_create(db,models.OrganizationDriverMembership,{"organization_id":north.id,"driver_user_id":invited.id},organization_id=north.id,driver_user_id=invited.id,invited_by_id=managers[0].id,status="invited",can_view_assigned_work=False,can_manage_vehicles=False)
         schools=[]
         for i,org in enumerate(orgs):
-            school=get_or_create(db,models.School,{"organization_id":org.id},organization_id=org.id,source_id=f"govan-demo-school-{i+1}",name=SCHOOLS[i][0],area=("Johar Town" if i==0 else "Model Town"),latitude=SCHOOLS[i][1],longitude=SCHOOLS[i][2],data_source="synthetic-demo",is_synthetic=True)
+            # Source databases can already contain schools using the old global
+            # govan-demo-school-N identifiers. Keep these IDs unique per seeded
+            # organization so initialization also works on a populated clone.
+            school=get_or_create(db,models.School,{"organization_id":org.id},organization_id=org.id,source_id=f"govan-local-demo-{org.id}-school-{i+1}",name=SCHOOLS[i][0],area=("Johar Town" if i==0 else "Model Town"),latitude=SCHOOLS[i][1],longitude=SCHOOLS[i][2],data_source="synthetic-demo",is_synthetic=True)
             schools.append(school)
         # Seven demo routes plus the three source routes make ten. Stops are public locality anchors.
         route_defs=[(north,0),(north,1),(north,2),(north,3),(south,4),(south,5),(south,6)]

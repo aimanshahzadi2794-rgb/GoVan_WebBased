@@ -1,8 +1,8 @@
-"""Tenant-scoped Lahore demo controls. Demo records are owned by one named org."""
+"""Organization-scoped demo controls for synthetic Lahore demo tenants."""
 from datetime import datetime, timedelta, timezone, time as clock_time
 import math
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from ..tracking_intelligence import dbscan, optimize_route
@@ -36,12 +36,30 @@ STOPS = [
     ("Marghzar Colony locality anchor", 31.504032, 74.249688),
 ]
 ROUTE_GROUPS = [(0, 1, 2, 3), (4, 5, 7, 8), (6, 9, 10)]
-_simulation = {"state": "stopped", "indices": {}}
-_traffic_scenario = "low"
+_simulations = {}
+_traffic_scenarios = {}
 
 
-def _demo_org(db):
-    return db.query(models.Organization).filter(models.Organization.name == DEMO_ORG).first()
+def _demo_org(db, user, organization_id=None):
+    if is_platform_admin(user):
+        if organization_id is None:
+            return db.query(models.Organization).filter(models.Organization.name == DEMO_ORG).first()
+        organization = db.get(models.Organization, organization_id)
+    else:
+        organization = db.get(models.Organization, user.organization_id) if user.organization_id else None
+        if organization_id is not None and organization_id != user.organization_id:
+            raise HTTPException(status_code=404, detail="Demo environment not found")
+    if organization and (organization.is_synthetic or organization.name == DEMO_ORG):
+        return organization
+    return None
+
+
+def _simulation_for(organization_id):
+    return _simulations.setdefault(organization_id, {"state": "stopped", "indices": {}})
+
+
+def _traffic_for(organization_id):
+    return _traffic_scenarios.get(organization_id, "low")
 
 
 def _guard_demo(user, organization):
@@ -71,13 +89,13 @@ def _status(db, org):
         "open_alerts": db.query(models.EmergencyAlert).filter(
             models.EmergencyAlert.trip_id.in_(trip_ids), models.EmergencyAlert.status == "open"
         ).count() if trip_ids else 0,
-        "simulation": _simulation["state"],
+        "simulation": _simulation_for(org.id)["state"],
     }
 
 
 @router.get("/status")
-def status(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db)
+def status(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id)
     if not org:
         return {"enabled": False, "simulation": "stopped"}
     _guard_demo(user, org)
@@ -85,9 +103,8 @@ def status(db: Session = Depends(get_db), user: models.User = Depends(require_or
 
 
 @router.post("/initialize")
-def initialize(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    global _traffic_scenario
-    org = _demo_org(db)
+def initialize(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id)
     if org:
         _guard_demo(user, org)
         return {**_status(db, org), "message": "Demo dataset already initialized."}
@@ -99,8 +116,8 @@ def initialize(db: Session = Depends(get_db), user: models.User = Depends(requir
     db.flush()
     _populate_demo(db, org)
     db.commit()
-    _simulation["state"] = "stopped"; _simulation["indices"] = {}
-    _traffic_scenario = "low"
+    _simulation_for(org.id).update(state="stopped", indices={})
+    _traffic_scenarios[org.id] = "low"
     return {**_status(db, org), "message": "Lahore demo dataset initialized."}
 
 
@@ -180,9 +197,8 @@ def _populate_demo(db, org):
 
 
 @router.post("/reset")
-def reset(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    global _traffic_scenario
-    org = _demo_org(db); _guard_demo(user, org)
+def reset(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     routes = db.query(models.Route.id).filter(models.Route.organization_id == org.id).all()
     route_ids = [r[0] for r in routes]
     trips = db.query(models.Trip.id).filter(models.Trip.route_id.in_(route_ids)).all() if route_ids else []
@@ -212,8 +228,8 @@ def reset(db: Session = Depends(get_db), user: models.User = Depends(require_org
     db.flush()
     _populate_demo(db, org)
     db.commit()
-    _simulation["state"] = "stopped"; _simulation["indices"] = {}
-    _traffic_scenario = "low"
+    _simulation_for(org.id).update(state="stopped", indices={})
+    _traffic_scenarios[org.id] = "low"
     return {**_status(db, org), "message": "Demo scenario restored from its original seed. Other organizations were not changed."}
 
 
@@ -231,8 +247,8 @@ def _routes_and_bookings(db, org):
 
 
 @router.post("/cluster")
-def cluster(algorithm: str = "kmeans", db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def cluster(algorithm: str = "kmeans", organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     points = [(s, b) for data in _routes_and_bookings(db, org) for b in data["bookings"]
               for s in [b.boarding_stop] if s]
     if algorithm not in {"kmeans", "dbscan"}:
@@ -263,8 +279,8 @@ def cluster(algorithm: str = "kmeans", db: Session = Depends(get_db), user: mode
 
 
 @router.post("/compare")
-def compare(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def compare(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     data = _routes_and_bookings(db, org)
     original_distance = sum(d["distance"] for d in data)
     original_duration = sum(d["duration"] for d in data)
@@ -326,8 +342,8 @@ def compare(db: Session = Depends(get_db), user: models.User = Depends(require_o
 
 
 @router.get("/map")
-def demo_map(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def demo_map(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     routes = []
     for data in _routes_and_bookings(db, org):
         routes.append({"id": data["route"].id, "name": data["route"].name,
@@ -337,10 +353,11 @@ def demo_map(db: Session = Depends(get_db), user: models.User = Depends(require_
 
 
 @router.get("/eta")
-def eta(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def eta(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     estimates = []
-    multiplier = {"low": 1.0, "moderate": 1.2, "heavy": 1.5}[_traffic_scenario]
+    traffic_scenario = _traffic_for(org.id)
+    multiplier = {"low": 1.0, "moderate": 1.2, "heavy": 1.5}[traffic_scenario]
     for trip in db.query(models.Trip).join(models.Route).filter(models.Route.organization_id == org.id,
                                                                  models.Trip.status == "active").all():
         stops = sorted(trip.route.stops, key=lambda stop: stop.sequence)
@@ -351,13 +368,13 @@ def eta(db: Session = Depends(get_db), user: models.User = Depends(require_organ
         remaining = [current, *stops[next_index:]]
         distance, minutes, _, source, _, _ = route_metrics(remaining)
         estimates.append({"trip_id": trip.id, "route": trip.route.name, "eta_minutes": round(minutes*multiplier),
-                          "distance_km": distance, "routing_source": source, "traffic_scenario": _traffic_scenario})
-    return {"estimates": estimates, "traffic_scenario": _traffic_scenario}
+                          "distance_km": distance, "routing_source": source, "traffic_scenario": traffic_scenario})
+    return {"estimates": estimates, "traffic_scenario": traffic_scenario}
 
 
 @router.post("/schedule")
-def schedule(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def schedule(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     data = _routes_and_bookings(db, org)
     resource_intervals = {}
     results = []
@@ -391,38 +408,39 @@ def schedule(db: Session = Depends(get_db), user: models.User = Depends(require_
 
 
 @router.post("/traffic/{scenario}")
-def traffic(scenario: str, db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    global _traffic_scenario
-    _guard_demo(user, _demo_org(db))
+def traffic(scenario: str, organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
     if scenario not in {"low", "moderate", "heavy"}:
         raise HTTPException(status_code=400, detail="Scenario must be low, moderate, or heavy")
-    _traffic_scenario = scenario
+    _traffic_scenarios[org.id] = scenario
     return {"scenario": scenario, "message": f"Demo traffic set to {scenario}; GoVan ETA estimates apply the demo multiplier."}
 
 
 @router.post("/simulation/control/{action}")
-def simulation(action: str, db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
+def simulation(action: str, organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
+    simulation_state = _simulation_for(org.id)
     if action not in {"start", "pause", "resume", "stop"}:
         raise HTTPException(status_code=400, detail="Unknown simulation action")
     if action == "start":
-        _simulation["indices"] = {}
+        simulation_state["indices"] = {}
         for trip in db.query(models.Trip).join(models.Route).filter(models.Route.organization_id == org.id,
                                                                       models.Trip.status == "active").all():
-            _simulation["indices"][trip.id] = 0
-    if action == "resume" and not _simulation["indices"]:
+            simulation_state["indices"][trip.id] = 0
+    if action == "resume" and not simulation_state["indices"]:
         raise HTTPException(status_code=409, detail="Start the simulation before resuming")
-    _simulation["state"] = "running" if action in {"start", "resume"} else "stopped" if action == "stop" else "paused"
-    return {"state": _simulation["state"], "message": f"GPS simulation {action}ed."}
+    simulation_state["state"] = "running" if action in {"start", "resume"} else "stopped" if action == "stop" else "paused"
+    return {"state": simulation_state["state"], "message": f"GPS simulation {action}ed."}
 
 
 @router.post("/simulation/tick")
-def simulation_tick(db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
-    org = _demo_org(db); _guard_demo(user, org)
-    if _simulation["state"] != "running":
-        return {"state": _simulation["state"], "updated": 0}
+def simulation_tick(organization_id: int | None = Query(default=None), db: Session = Depends(get_db), user: models.User = Depends(require_organization_manager())):
+    org = _demo_org(db, user, organization_id); _guard_demo(user, org)
+    simulation_state = _simulation_for(org.id)
+    if simulation_state["state"] != "running":
+        return {"state": simulation_state["state"], "updated": 0}
     updated = []
-    for trip_id, index in list(_simulation["indices"].items()):
+    for trip_id, index in list(simulation_state["indices"].items()):
         trip = db.get(models.Trip, trip_id)
         if not trip or trip.status != "active":
             continue
@@ -435,8 +453,8 @@ def simulation_tick(db: Session = Depends(get_db), user: models.User = Depends(r
             index = len(geometry) - 1
             trip.status = "completed"
             trip.ended_at = datetime.now(timezone.utc)
-            _simulation["indices"].pop(trip_id, None)
-        _simulation["indices"][trip_id] = index
+            simulation_state["indices"].pop(trip_id, None)
+        simulation_state["indices"][trip_id] = index
         lat, lng = geometry[index]
         now = datetime.now(timezone.utc)
         trip.last_lat, trip.last_lng, trip.last_location_at = lat, lng, now

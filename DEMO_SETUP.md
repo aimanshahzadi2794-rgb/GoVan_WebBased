@@ -1,6 +1,6 @@
 # GoVan local demo dataset
 
-This demo runs on an isolated SQLite clone at `%LOCALAPPDATA%\GoVan\demo-database\govan-demo.sqlite`. The original `backend\govan.db` is used only as the clone source and is never seeded, reset, migrated, or re-created by the demo initializer. The demo clone stays at the current Alembic head; initialization does not run migrations.
+This demo runs on an isolated SQLite clone at `%LOCALAPPDATA%\GoVan\demo-database\govan-demo.sqlite`. The original `backend\govan.db` is used only as the clone source and is never seeded, reset, migrated, or re-created by the demo initializer. When the clone is behind the current Alembic head, initialization upgrades only the private demo clone before seeding it.
 
 All newly generated accounts and records are synthetic. Passwords are random and stored only in the ACL-restricted private file `%LOCALAPPDATA%\GoVan\demo-database\credentials.json`. A short copy-friendly account sheet is generated beside it as `%LOCALAPPDATA%\GoVan\demo-database\DEMO_LOGIN.txt`. Do not copy passwords into source control, screenshots, or presentations. Existing source accounts are retained in the clone with their existing password hashes; their passwords are not changed or disclosed by this setup.
 
@@ -14,7 +14,7 @@ $py = '.\backend\venv\Scripts\python.exe'
 & $py .\backend\scripts\demo_dataset.py --verify
 ```
 
-`--initialize` creates the clone from the current local SQLite source if the demo clone does not exist, then seeds synthetic data idempotently. `--verify` is read-only and reports row counts, SQLite integrity, foreign-key violations, and Alembic revision. Initialization stops if the clone revision differs from the code's Alembic head; it does not migrate either database.
+`--initialize` creates the clone from the current local SQLite source if the demo clone does not exist, upgrades that private clone to the current Alembic head when needed, then seeds synthetic data idempotently. `--verify` is read-only and reports row counts, SQLite integrity, foreign-key violations, and Alembic revision. The source database is never migrated.
 
 ## Start and stop demo services
 
@@ -55,6 +55,9 @@ For Android over USB, enable USB debugging and accept the authorization prompt. 
 ## Synthetic walkthrough
 
 Use account emails from `credentials.json`; do not use the emails to infer a password. The file contains a per-account randomly generated password, role, and organization metadata. Account families include one demo Super Admin, one organization admin, two fleet managers, ten independent/enterprise drivers, guardians, and students.
+
+- **Admin dashboards:** sign in to Super Admin at `http://127.0.0.1:5175/`, select either Lahore Student Mobility demo organization, then open **Demo Control Center** to see that organization's route map and simulated GPS controls. Sign in to Organization Admin at `http://127.0.0.1:5173/` as the North demo admin to see North's dashboard and map only.
+- **Flutter app:** on the welcome screen, choose **Explore demo data**, then select Student, Parent / Guardian, or Driver. This opens the original local demo workspace backed by `mock_transport_repository.dart`; its sample changes stay in memory and do not call the API. Normal sign-in continues to use live API data.
 
 - **Parent discovery:** sign in as `demo.guardian01@govan.test` in the Parent PWA, search **Johar Town** to **Lahore Learning Campus North (Demo)**, then choose an active verified provider and request transport for the linked child. The request is synthetic and can be accepted by the provider account that owns that listing.
 - **Independent driver:** sign in as `demo.driver01@govan.test` to view the independent listing and draft listing workflows. The published listing is active; the draft is not publicly discoverable.

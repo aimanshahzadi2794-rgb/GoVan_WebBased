@@ -6,6 +6,8 @@ import '../../app/widgets/auth/auth_scaffold.dart';
 import 'auth/forgot_password_screen.dart';
 import 'api_auth.dart';
 import 'design_system.dart';
+import 'demo_role_home_screen.dart';
+import 'models.dart';
 
 enum _EntryMode { welcome, login, signup }
 
@@ -30,6 +32,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
   final _signupForm = GlobalKey<FormState>();
 
   bool _institutional = false;
+  bool _demoMode = false;
   bool _loading = false;
   bool _organizationsLoading = false;
   String? _error;
@@ -141,6 +144,12 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       MobileDestination.guardian => '/guardian',
       MobileDestination.driver => '/driver',
     }, (r) => false);
+  }
+
+  void _openDemoWorkspace(UserRole role) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => DemoRoleHomeScreen(role: role)),
+    );
   }
 
   @override
@@ -282,6 +291,37 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           outlined: true,
           onPressed: () => _switchMode(_EntryMode.signup),
         ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () => setState(() => _demoMode = !_demoMode),
+          icon: Icon(
+            _demoMode ? Icons.expand_less_rounded : Icons.explore_rounded,
+          ),
+          label: Text(_demoMode ? 'Hide demo workspaces' : 'Explore demo data'),
+        ),
+        if (_demoMode) ...[
+          const SizedBox(height: 8),
+          _roleOption(
+            'Student demo',
+            'Routes, bookings and trip updates.',
+            Icons.school_rounded,
+            () => _openDemoWorkspace(UserRole.student),
+          ),
+          const SizedBox(height: 8),
+          _roleOption(
+            'Parent / Guardian demo',
+            'Children, trip tracking and notifications.',
+            Icons.family_restroom_rounded,
+            () => _openDemoWorkspace(UserRole.guardian),
+          ),
+          const SizedBox(height: 8),
+          _roleOption(
+            'Driver demo',
+            'Today’s trip, passengers and safety tools.',
+            Icons.directions_bus_rounded,
+            () => _openDemoWorkspace(UserRole.driver),
+          ),
+        ],
       ],
     );
   }

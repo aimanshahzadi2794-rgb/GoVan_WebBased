@@ -280,7 +280,7 @@ export default function AdminDashboard({ user }) {
         />
       )}
       {tab === "Trips" && (!superAdmin || hasOrganizationFilter) && <TripsTab trips={filteredTrips} routes={filteredRoutes} drivers={filteredDrivers} onChange={refreshAll} setError={setError} />}
-      {tab === "Demo Control Center" && (!superAdmin || hasOrganizationFilter) && <DemoControlCenter selectedOrganization={selectedOrganization} />}
+      {tab === "Demo Control Center" && (!superAdmin || hasOrganizationFilter) && <DemoControlCenter selectedOrganization={selectedOrganization || organizations.find((organization) => organization.id === user.organization_id) || null} />}
       {tab === "History" && (!superAdmin || hasOrganizationFilter) && <HistoryTab trips={filteredTrips} routes={filteredRoutes} drivers={filteredDrivers} setError={setError} />}
       {tab === "Reports" && (!superAdmin || hasOrganizationFilter) && (
         <ReportsTab
@@ -341,12 +341,16 @@ function DemoControlCenter({ selectedOrganization }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [gps, setGps] = useState([]);
-  const isDemoOrganization = !selectedOrganization || selectedOrganization.name === "GoVan Lahore Demo Fleet";
+  const isDemoOrganization = Boolean(selectedOrganization?.is_synthetic || selectedOrganization?.name === "GoVan Lahore Demo Fleet");
+  const withDemoScope = (path) => {
+    const separator = path.includes("?") ? "&" : "?";
+    return selectedOrganization?.id ? `${path}${separator}organization_id=${selectedOrganization.id}` : path;
+  };
   async function refresh() {
     try {
-      const nextStatus = await api.get("/demo/status"); setStatus(nextStatus);
+      const nextStatus = await api.get(withDemoScope("/demo/status")); setStatus(nextStatus);
       if (nextStatus.enabled) {
-        const [map, etaResult] = await Promise.all([api.get("/demo/map"), api.get("/demo/eta")]);
+        const [map, etaResult] = await Promise.all([api.get(withDemoScope("/demo/map")), api.get(withDemoScope("/demo/eta"))]);
         setMapData(map); setEta(etaResult);
       }
     } catch (error) { setMessage(error.message); }
@@ -358,23 +362,27 @@ function DemoControlCenter({ selectedOrganization }) {
       setEta(null);
       return;
     }
+    setStatus(null);
+    setMapData({ routes: [] });
+    setEta(null);
+    setGps([]);
     refresh();
   }, [selectedOrganization?.id]);
   useEffect(() => {
     if (status?.simulation !== "running") return undefined;
     const timer = setInterval(async () => {
       try {
-        const result = await api.post("/demo/simulation/tick");
+        const result = await api.post(withDemoScope("/demo/simulation/tick"));
         setGps(result.vehicles || []);
         await refresh();
       } catch (error) { setMessage(error.message); }
     }, 3000);
     return () => clearInterval(timer);
-  }, [status?.simulation]);
+  }, [status?.simulation, selectedOrganization?.id]);
   async function run(path, label, setter) {
     setBusy(true); setMessage("");
     try {
-      const result = await api.post(path);
+      const result = await api.post(withDemoScope(path));
       setter?.(result);
       await refresh();
       setMessage(result.message || `${label} completed.`);
@@ -386,7 +394,7 @@ function DemoControlCenter({ selectedOrganization }) {
   if (!isDemoOrganization) {
     return <section className="card demo-center">
       <SectionTitle icon="route">Demo Control Center</SectionTitle>
-      <div className="empty-state">Demo data belongs to GoVan Lahore Demo Fleet. Select that organization to view its controls and records.</div>
+      <div className="empty-state">Select a demo organization to view its routes and simulated map.</div>
     </section>;
   }
   return <section className="card demo-center">
@@ -394,8 +402,8 @@ function DemoControlCenter({ selectedOrganization }) {
     <p>Explicit demo environment · simulated GPS · operational records remain in their organization.</p>
     {message && <p role="status" className="demo-message">{message}</p>}
     {!status?.enabled ? <>
-      <p>The Lahore demo fleet is not initialized yet.</p>
-      {!manager && <button disabled={busy} onClick={() => run("/demo/initialize", "Initialization", setStatus)}>Initialize Lahore demo dataset</button>}
+      <p>This demo organization has no initialized records.</p>
+      {!manager && <button disabled={busy} onClick={() => run("/demo/initialize", "Initialization", setStatus)}>Initialize demo data</button>}
       {manager && <p>A platform administrator must initialize the demo fleet once. Then sign in as the demo Fleet Manager.</p>}
     </> : <>
       <div className="hero-chips"><span className="hero-chip">{status.students} students</span><span className="hero-chip">{status.vehicles} vehicles</span><span className="hero-chip">{status.routes} routes</span><span className="hero-chip">{status.simulation} GPS</span></div>
@@ -408,7 +416,7 @@ function DemoControlCenter({ selectedOrganization }) {
         <button disabled={busy} onClick={() => run("/demo/compare", "Route comparison", setComparison)}>Compare / optimize routes</button>
         <button disabled={busy} onClick={() => run("/demo/schedule", "Scheduling", setSchedule)}>Run smart scheduling</button>
         {(["low", "moderate", "heavy"]).map((traffic) => <button key={traffic} disabled={busy} onClick={() => run(`/demo/traffic/${traffic}`, "Traffic scenario")}>{traffic} traffic</button>)}
-        <button disabled={busy} className="danger-button" onClick={() => window.confirm("Reset only the GoVan Lahore Demo Fleet organization and its records?") && run("/demo/reset", "Demo reset", setStatus)}>Reset demo data</button>
+        <button disabled={busy} className="danger-button" onClick={() => window.confirm(`Reset only ${selectedOrganization?.name || "this demo organization"} and its records?`) && run("/demo/reset", "Demo reset", setStatus)}>Reset demo data</button>
       </div>
       <MapView height={400} markers={[...mapData.routes.flatMap((route) => route.markers), ...markers]}
         paths={mapData.routes.map((route) => ({id: route.id, positions: route.geometry, label: `${route.name} · ${route.routing_source}`, color: ["#087e8b", "#ff5a5f", "#5c4d7d"][route.id % 3]}))} />

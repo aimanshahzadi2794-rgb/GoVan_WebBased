@@ -67,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Welcome back.'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
-    expect(find.text('Enter Demo Mode'), findsNothing);
+    expect(find.text('Explore demo data'), findsOneWidget);
   });
 
   testWidgets(
