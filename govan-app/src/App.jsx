@@ -55,7 +55,7 @@ export default function App() {
         <div className="centered-screen">
           <div className="login-card" style={{ textAlign: "center" }}>
             <div className="login-logo">
-              <img src="/logo.svg" alt="GoVan" />
+              <img src="/logo.png" alt="GoVan" />
               <div className="wordmark">Go<span>Van</span></div>
             </div>
             <p className="sub">

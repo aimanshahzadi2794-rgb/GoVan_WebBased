@@ -15,9 +15,9 @@ ThemeData goVanTheme() {
 
     // ── Color scheme ──────────────────────────────────────────
     colorScheme: ColorScheme.fromSeed(
-      seedColor: GoVanColors.navy,
-      primary: GoVanColors.navy,
-      secondary: GoVanColors.teal,
+      seedColor: GoVanColors.brandBlue,
+      primary: GoVanColors.brandPrimary,
+      secondary: GoVanColors.brandTeal,
       tertiary: GoVanColors.sky,
       surface: GoVanColors.white,
       error: GoVanColors.error,
@@ -54,7 +54,7 @@ ThemeData goVanTheme() {
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: GoVanColors.teal, width: 1.6),
+        borderSide: const BorderSide(color: GoVanColors.brandPrimary, width: 1.6),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),

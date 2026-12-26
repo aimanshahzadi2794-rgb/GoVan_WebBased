@@ -15,7 +15,7 @@ export default function TopBar({ user, onLogout }) {
   return (
     <div className="topbar">
       <div className="brand">
-        <img src="/logo.svg" alt="GoVan" />
+        <img src="/logo.png" alt="GoVan" />
         GoVan
       </div>
       <div className="user-chip">

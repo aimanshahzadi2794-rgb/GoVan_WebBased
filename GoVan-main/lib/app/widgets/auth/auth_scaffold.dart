@@ -13,6 +13,7 @@ class AuthScaffold extends StatelessWidget {
     this.onBack,
     this.topBanner,
     this.footer,
+    this.leadContent,
   });
 
   final String title;
@@ -21,6 +22,7 @@ class AuthScaffold extends StatelessWidget {
   final VoidCallback? onBack;
   final Widget? topBanner;
   final Widget? footer;
+  final Widget? leadContent;
 
   @override
   Widget build(BuildContext context) {
@@ -38,39 +40,41 @@ class AuthScaffold extends StatelessWidget {
               child: SingleChildScrollView(
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(
-                      height: 48,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: onBack == null
-                            ? const Text(
-                                'GOVAN  /  SCHOOL TRANSPORT',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 1.2,
-                                  color: AuthColors.primary,
-                                ),
-                              )
-                            : _BackButton(onBack!),
-                      ),
+                    Row(
+                      children: [
+                        if (onBack != null) ...[
+                          _BackButton(onBack!),
+                          const SizedBox(width: 12),
+                        ],
+                        const GoVanLogo(size: GoVanLogoSize.small),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'GoVan',
+                                style: AuthText.title.copyWith(fontSize: 20),
+                              ),
+                              Text('School transport', style: AuthText.caption),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                     if (topBanner != null) ...[
                       topBanner!,
                       const SizedBox(height: 12),
                     ],
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: GoVanLogo(
-                        size: GoVanLogoSize.medium,
-                        brightness: Brightness.dark,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 20),
+                    if (leadContent != null) ...[
+                      leadContent!,
+                      const SizedBox(height: 24),
+                    ],
                     Text(
                       title,
                       textAlign: TextAlign.start,
@@ -85,13 +89,20 @@ class AuthScaffold extends StatelessWidget {
                         style: AuthText.subtitle,
                       ),
                     ),
-                    const SizedBox(height: 28),
+                    const SizedBox(height: 18),
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(24),
                         border: Border.all(color: AuthColors.fieldBorder),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x120077B5),
+                            blurRadius: 24,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
                       ),
                       child: child,
                     ),

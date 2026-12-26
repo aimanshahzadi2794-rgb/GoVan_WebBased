@@ -107,7 +107,13 @@ def list_users(
     if admin.role in {models.UserRole.organization_admin, models.UserRole.fleet_manager} and admin.organization_id is None:
         return []
     query = scope_organization_query(db.query(models.User), models.User, admin)
-    if admin.role != models.UserRole.super_admin:
+    if admin.role == models.UserRole.organization_admin:
+        query = query.filter(models.User.role.in_({
+            models.UserRole.driver,
+            models.UserRole.passenger,
+            models.UserRole.guardian,
+        }))
+    elif admin.role != models.UserRole.super_admin:
         query = query.filter(or_(
             models.User.role != models.UserRole.organization_admin,
             models.User.is_active.is_(True),
@@ -259,6 +265,12 @@ def update_user(
     ensure_organization_access(admin, user.organization_id)
 
     updates = payload.model_dump(exclude_unset=True)
+    if (
+        admin.role == models.UserRole.organization_admin
+        and updates.get("role") is not None
+        and updates["role"] != user.role
+    ):
+        raise HTTPException(status_code=403, detail="A member's role is fixed when they register")
     if user.role == models.UserRole.organization_admin and admin.role != models.UserRole.super_admin:
         if "role" in updates or "is_active" in updates:
             raise HTTPException(status_code=403, detail="Only the Super Admin can change organization admin access")

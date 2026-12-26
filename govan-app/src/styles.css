@@ -92,6 +92,11 @@ body {
 }
 
 .notification-menu { position: relative; }
+.rebook-form { display: grid; gap: 10px; min-width: min(260px, 100%); margin: 10px 0; }
+.rebook-form label { display: grid; gap: 4px; font-size: 13px; }
+.rebook-form input, .rebook-form select { width: 100%; min-width: 0; }
+.booking-history-item { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.booking-history-item:last-child { border-bottom: 0; }
 .notification-bell {
   position: relative;
   width: 40px;
@@ -219,9 +224,9 @@ input:focus, select:focus {
 .centered-screen {
   min-height: 100vh;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  background: var(--brand-gradient);
+  background: linear-gradient(145deg, #dff3ff 0%, #d6e0ff 55%, #f4f6ff 100%);
   position: relative;
   overflow: hidden;
   padding: 24px;
@@ -250,7 +255,8 @@ input:focus, select:focus {
 }
 
 .login-card {
-  width: 380px;
+  width: 420px;
+  margin: auto 0;
   position: relative;
   z-index: 1;
   background: rgba(255, 255, 255, 0.97);
@@ -267,9 +273,23 @@ input:focus, select:focus {
 .login-logo .wordmark span { background: var(--brand-gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 .login-card p.sub { color: var(--text-muted); font-size: 14px; margin: 0 0 22px; text-align: center; }
+.entry-form-heading { border-top: 1px solid var(--border); padding-top: 20px; scroll-margin-top: 16px; }
+.entry-form-heading h1 { margin: 0 0 6px; color: var(--navy); font-size: 25px; font-weight: 750; letter-spacing: -.5px; }
+.login-card .entry-form-heading + p.sub { text-align: left; margin-bottom: 18px; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field label { font-size: 13px; color: var(--text-muted); font-weight: 500; }
+
+.entry-route-search { margin: 0 0 24px; padding: 18px; border: 1px solid #cbe5f5; border-radius: 18px; background: linear-gradient(150deg, #f1faff, #f7fbff 65%, #eaf9fb); box-shadow: 0 6px 18px rgba(0, 119, 179, .08); }
+.entry-route-search h2 { margin: 0 0 4px; font-size: 20px; color: var(--navy); }
+.route-search-caption { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
+.entry-route-search form, .entry-route-search label { display: flex; flex-direction: column; gap: 7px; }
+.entry-route-search form { gap: 11px; }
+.entry-route-search label { font-size: 13px; color: var(--text-muted); font-weight: 600; }
+.entry-route-search small { color: var(--text-muted); font-size: 12px; }
+.entry-route-result { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 12px; margin-top: 12px; border: 1px solid var(--border); border-radius: 12px; background: white; overflow-wrap: anywhere; }
+.entry-route-result button { margin-top: 6px; }
+.route-signup-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .error-text {
   color: var(--danger);

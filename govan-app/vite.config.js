@@ -9,7 +9,7 @@ export default defineConfig({
       registerType: "autoUpdate",
       injectRegister: "auto",
       manifestFilename: "manifest.json",
-      includeAssets: ["logo.svg", "logo.png", "pwa-192.png", "pwa-512.png"],
+      includeAssets: ["logo.png", "pwa-192.png", "pwa-512.png", "pwa-maskable-512.png"],
       manifest: {
         name: "GoVan",
         short_name: "GoVan",
@@ -22,7 +22,8 @@ export default defineConfig({
         orientation: "portrait-primary",
         icons: [
           { src: "/pwa-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/pwa-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "/pwa-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/pwa-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
       workbox: {

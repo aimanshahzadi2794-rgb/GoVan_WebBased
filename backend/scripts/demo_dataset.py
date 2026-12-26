@@ -10,6 +10,8 @@ SOURCE = BACKEND / "govan.db"
 PRIVATE = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "GoVan" / "demo-database"
 DATABASE = PRIVATE / "govan-demo.sqlite"
 CREDENTIALS = PRIVATE / "credentials.json"
+DEMO_SUPERADMIN_EMAIL = "aimal.govan@gmail.com"
+DEMO_SUPERADMIN_PASSWORD = "Aimal#govan2"
 ORG_DEFS = [
     ("Lahore Student Mobility North Demo", "school", "demo-north@example.com", "Johar Town; Wapda Town; Faisal Town"),
     ("Lahore Student Mobility South Demo", "school", "demo-south@example.com", "Township; Model Town; Garden Town"),
@@ -79,7 +81,7 @@ def load_credentials():
         tmp.write_text(json.dumps(payload,indent=2),encoding="utf-8")
         os.replace(tmp,CREDENTIALS)
         selected=[
-            ("Super Admin","demo.superadmin@govan.test"),
+            ("Super Admin",DEMO_SUPERADMIN_EMAIL),
             ("Organization Admin","demo.admin.north@govan.test"),
             ("Fleet Manager North","demo.manager.north@govan.test"),
             ("Fleet Manager South","demo.manager.south@govan.test"),
@@ -100,7 +102,10 @@ def load_credentials():
 def credential(email,role,org):
     saved=PASSWORDS.get(email)
     pw=saved.get("password") if isinstance(saved,dict) else saved
-    if not pw: pw=secrets.token_urlsafe(24)
+    if email == DEMO_SUPERADMIN_EMAIL:
+        pw = DEMO_SUPERADMIN_PASSWORD
+    elif not pw:
+        pw=secrets.token_urlsafe(24)
     PASSWORDS[email]={"role":role,"organization":org,"password":pw}
     return pw
 
@@ -145,7 +150,7 @@ def seed():
                 org.contact_email=email;org.is_synthetic=True;org.is_active=True;org.verification_status="approved";org.service_areas_text=areas
             orgs.append(org)
         north,south=orgs
-        superadmin=user(db,"Demo Super Admin","demo.superadmin@govan.test",models.UserRole.super_admin)
+        superadmin=user(db,"Aimal GoVan Super Admin",DEMO_SUPERADMIN_EMAIL,models.UserRole.super_admin)
         managers=[
             user(db,"Demo Organization Admin","demo.admin.north@govan.test",models.UserRole.organization_admin,north),
             user(db,"Demo Fleet Manager","demo.manager.south@govan.test",models.UserRole.fleet_manager,south),

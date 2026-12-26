@@ -197,6 +197,14 @@ export default function AdminDashboard({ user }) {
       <svg className="hero-route-line" viewBox="0 0 700 40" preserveAspectRatio="none">
         <path d="M -10 30 C 100 10, 200 38, 320 18 C 440 -2, 560 28, 710 12" stroke="#fff" strokeWidth="2" strokeDasharray="1 10" strokeLinecap="round" fill="none" />
       </svg>
+      <svg className="hero-location-pin hero-location-pin-one" viewBox="0 0 24 30" aria-hidden="true">
+        <path d="M12 28s9-10.2 9-17A9 9 0 1 0 3 11c0 6.8 9 17 9 17Z" fill="#fff" />
+        <circle cx="12" cy="11" r="3.5" fill="#0093e0" />
+      </svg>
+      <svg className="hero-location-pin hero-location-pin-two" viewBox="0 0 24 30" aria-hidden="true">
+        <path d="M12 28s9-10.2 9-17A9 9 0 1 0 3 11c0 6.8 9 17 9 17Z" fill="#fff" />
+        <circle cx="12" cy="11" r="3.5" fill="#00aeb5" />
+      </svg>
     </div>
       {superAdmin && (
         <section className="organization-scope card" aria-label="Choose dashboard organization">
@@ -1250,7 +1258,9 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
   const pendingOrgAdminUsers = organizationAdminRequests;
   const pendingMemberUsers = memberRegistrationRequests;
   const managedUsers = users.filter(
-    (userItem) => !superAdmin || userItem.role !== "organization_admin" || userItem.is_active,
+    (userItem) => currentUser.role !== "organization_admin"
+      ? !superAdmin || userItem.role !== "organization_admin" || userItem.is_active
+      : ["driver", "passenger", "guardian"].includes(userItem.role),
   );
   const roleOptions = platformAdmin
     ? [["super_admin", "Super Admin"], ["organization_admin", "Organization Admin"], ["fleet_manager", "Fleet Manager"], ["driver", "Driver"], ["passenger", "Passenger"], ["guardian", "Guardian"]]
@@ -1421,7 +1431,8 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
       </div>
       {currentUser.role === "organization_admin" && (
         <section className="admin-signup-requests">
-          <h3>Organization signup requests</h3>
+          <h3>Requests to join your organization</h3>
+          <p className="hint-text">Review passenger, driver, and guardian requests for your organization.</p>
           {pendingMemberUsers.length === 0 ? (
             <div className="empty-state">No signup requests are waiting.</div>
           ) : (
@@ -1470,11 +1481,11 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
           )}
         </section>
       )}
-      <form className="inline-form" onSubmit={createUser}>
-        <input placeholder="Full name" value={name} onChange={(event) => setName(event.target.value)} required />
-        <input type="email" placeholder="Email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-        <input type="password" placeholder="Password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-        <select value={role} onChange={(event) => {
+      <form className="inline-form" onSubmit={createUser} autoComplete="off">
+        <input name="new-account-name" autoComplete="off" placeholder="Full name" value={name} onChange={(event) => setName(event.target.value)} required />
+        <input name="new-account-email" autoComplete="off" type="email" placeholder="Email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        <input name="new-account-password" autoComplete="new-password" type="password" placeholder="Password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+        <select name="new-account-role" autoComplete="off" value={role} onChange={(event) => {
           setRole(event.target.value);
           if (["super_admin", "admin"].includes(event.target.value)) setOrganizationId("");
         }}>
@@ -1500,7 +1511,7 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
               <th>Name</th>
               <th>Email</th>
               <th>Role</th>
-              <th>Organization</th>
+              {platformAdmin && <th>Organization</th>}
               <th>Created</th>
               <th>Active</th>
               <th></th>
@@ -1521,19 +1532,20 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
                   </td>
                   <td>{userItem.email}</td>
                   <td>
-                    <select
-                      value={edit.role}
-                      disabled={isSelf}
-                      onChange={(event) => updateEdit(userItem.id, "role", event.target.value)}
-                    >
-                      {roleOptions
-                        .filter(([value]) => (value !== "organization_admin" || value === userItem.role)
-                          && !(organizationFilter && value === "super_admin"))
-                        .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
+                    {currentUser.role === "organization_admin"
+                      ? roleOptions.find(([value]) => value === userItem.role)?.[1] || userItem.role
+                      : <select
+                        value={edit.role}
+                        disabled={isSelf}
+                        onChange={(event) => updateEdit(userItem.id, "role", event.target.value)}
+                      >
+                        {roleOptions
+                          .filter(([value]) => (value !== "organization_admin" || value === userItem.role)
+                            && !(organizationFilter && value === "super_admin"))
+                          .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>}
                   </td>
-                  <td>
-                    {platformAdmin ? (
+                  {platformAdmin && <td>
                     <select
                       value={edit.organization_id}
                       onChange={(event) => updateEdit(userItem.id, "organization_id", event.target.value)}
@@ -1544,8 +1556,7 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
                         <option key={organization.id} value={organization.id}>{organization.name}</option>
                       ))}
                     </select>
-                    ) : organizations.find((organization) => organization.id === userItem.organization_id)?.name || "—"}
-                  </td>
+                  </td>}
                   <td>{formatDateTime(userItem.created_at)}</td>
                   <td>
                     <input
@@ -1567,7 +1578,7 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
                 </tr>
                 {userItem.role === "passenger" && linkingPassengerId === userItem.id && (
                   <tr key={`${userItem.id}-guardians`}>
-                    <td colSpan="7">
+                    <td colSpan={platformAdmin ? 7 : 6}>
                       {availableGuardianUsers.length === 0 ? (
                         <span>
                           {guardianUsers.length === 0
@@ -1642,9 +1653,13 @@ function UsersTab({ users, organizations, organizationAdminRequests, memberRegis
 function OrganizationsTab({ organizations, applications, onChange, setError }) {
   const organizationTypes = [
     { value: "school", label: "School" },
+    { value: "college", label: "College" },
     { value: "university", label: "University" },
+    { value: "office", label: "Office" },
+    { value: "university_office", label: "University / Office" },
     { value: "company", label: "Company" },
     { value: "fleet_owner", label: "Fleet owner" },
+    { value: "other", label: "Other" },
   ];
   const [name, setName] = useState("");
   const [type, setType] = useState("school");
@@ -2660,7 +2675,20 @@ function ProviderServiceListingsTab({ setError }) {
   async function create(event) { event.preventDefault(); setBusy(true); try { await api.createProviderServiceListing({ ...form, vehicle_id: Number(form.vehicle_id), distance_km: Number(form.distance_km), available_seats: Number(form.available_seats), monthly_fare: Number(form.monthly_fare), service_days: ["Mon", "Tue", "Wed", "Thu", "Fri"] }); setError(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
   async function toggle(row) { setBusy(true); try { await api.setProviderListingStatus(row.id, row.status === "active" ? "inactive" : "active"); setError(""); await refresh(); } catch (err) { setError(err.message); } finally { setBusy(false); } }
   return <section className="card"><div className="section-header"><div><h2>Organization service listings</h2><p>Create draft routes from this organization&apos;s verified fleet vehicles. Monthly fare recommendations are advisory.</p></div><button className="secondary" onClick={refresh}>Refresh</button></div>
-    <form className="driver-profile-form" onSubmit={create}><div className="grid-2"><label>Listing title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label><label>Vehicle<select value={form.vehicle_id} onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })} required><option value="">Select fleet vehicle</option>{vehicles.map((v) => <option value={v.id} key={v.id}>{v.plate_number} · {v.model}</option>)}</select></label><label>Pickup area<input value={form.pickup_area} onChange={(e) => setForm({ ...form, pickup_area: e.target.value })} required /></label><label>Destination area<input value={form.destination_area} onChange={(e) => setForm({ ...form, destination_area: e.target.value })} required /></label><label>One-way distance (km)<input type="number" min="0.1" step="0.1" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} /></label><label>Available seats<input type="number" min="1" value={form.available_seats} onChange={(e) => setForm({ ...form, available_seats: e.target.value })} /></label><label>Departure<input type="time" value={form.departure_time} onChange={(e) => setForm({ ...form, departure_time: e.target.value })} /></label><label>Return<input type="time" value={form.return_time} onChange={(e) => setForm({ ...form, return_time: e.target.value })} /></label><label>Monthly fare (PKR)<input type="number" min="0" value={form.monthly_fare} onChange={(e) => setForm({ ...form, monthly_fare: e.target.value })} /></label></div><button disabled={busy || !vehicles.length}>Create draft</button></form>
+    <form className="service-listing-form" onSubmit={create}>
+      <div className="service-listing-fields">
+        <label>Listing title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label>
+        <label>Vehicle<select value={form.vehicle_id} onChange={(e) => setForm({ ...form, vehicle_id: e.target.value })} required><option value="">Select fleet vehicle</option>{vehicles.map((v) => <option value={v.id} key={v.id}>{v.plate_number} · {v.model}</option>)}</select></label>
+        <label>Pickup area<input value={form.pickup_area} onChange={(e) => setForm({ ...form, pickup_area: e.target.value })} required /></label>
+        <label>Destination area<input value={form.destination_area} onChange={(e) => setForm({ ...form, destination_area: e.target.value })} required /></label>
+        <label>One-way distance (km)<input type="number" min="0.1" step="0.1" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} /></label>
+        <label>Available seats<input type="number" min="1" value={form.available_seats} onChange={(e) => setForm({ ...form, available_seats: e.target.value })} /></label>
+        <label>Departure<input type="time" value={form.departure_time} onChange={(e) => setForm({ ...form, departure_time: e.target.value })} /></label>
+        <label>Return<input type="time" value={form.return_time} onChange={(e) => setForm({ ...form, return_time: e.target.value })} /></label>
+        <label>Monthly fare (PKR)<input type="number" min="0" value={form.monthly_fare} onChange={(e) => setForm({ ...form, monthly_fare: e.target.value })} /></label>
+      </div>
+      <div className="service-listing-actions"><button disabled={busy || !vehicles.length}>Create draft</button></div>
+    </form>
     {listings.length ? <div className="table-wrap"><table><thead><tr><th>Service</th><th>Vehicle</th><th>Coverage</th><th>Schedule</th><th>Seats</th><th>Monthly fare</th><th>Status</th><th>Action</th></tr></thead><tbody>{listings.map((row) => <tr key={row.id}><td>{row.title}<ListingEditor listing={row} vehicles={vehicles} onSave={refresh} /></td><td>{vehicles.find((v) => v.id === row.vehicle_id)?.plate_number || row.vehicle_id}</td><td>{row.pickup_area} → {row.destination_area}</td><td>{row.service_days.join(", ")} · {row.departure_time}</td><td>{row.available_seats}</td><td>PKR {row.monthly_fare}</td><td>{row.status}</td><td><button className="secondary" disabled={busy} onClick={() => toggle(row)}>{row.status === "active" ? "Deactivate" : "Publish"}</button></td></tr>)}</tbody></table></div> : <p>No service listings yet.</p>}
   </section>;
 }

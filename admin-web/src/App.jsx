@@ -13,7 +13,7 @@ export default function App() {
     const savedUser = api.currentUser();
     const allowedRole = IS_SUPER_ADMIN_PORTAL
       ? savedUser?.role === "super_admin"
-      : ["organization_admin", "fleet_manager"].includes(savedUser?.role);
+      : ["organization_admin", "fleet_manager", "super_admin"].includes(savedUser?.role);
 
     if (savedUser && !allowedRole) {
       api.logout();
@@ -24,8 +24,10 @@ export default function App() {
   const legacySuperAdminPath = !IS_SUPER_ADMIN_PORTAL && window.location.pathname.replace(/\/+$/, "") === "/superadmin";
 
   useEffect(() => {
-    document.title = IS_SUPER_ADMIN_PORTAL ? "GoVan Super Admin" : "GoVan Organization Admin";
-  }, []);
+    document.title = IS_SUPER_ADMIN_PORTAL || user?.role === "super_admin"
+      ? "GoVan Super Admin"
+      : "GoVan Organization Admin";
+  }, [user?.role]);
 
   useEffect(() => {
     if (legacySuperAdminPath) {
@@ -47,7 +49,7 @@ export default function App() {
   return (
     <div className="app-shell">
       <TopBar user={user} onLogout={handleLogout} />
-      <aside className="container"><NotificationsBell /></aside>
+      <aside className="notification-anchor" aria-label="Notifications"><NotificationsBell /></aside>
       <AdminDashboard user={user} />
     </div>
   );

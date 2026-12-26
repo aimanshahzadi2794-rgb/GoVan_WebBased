@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GoVan · Super Admin Sign up</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; font-family: system-ui, sans-serif; color: #17324a; background: linear-gradient(125deg, #009ce5, #00bbc0); }
+    .card { width: min(100%, 460px); padding: 36px; border-radius: 24px; background: #f3f8f9; box-shadow: 0 20px 55px #074b6933; }
+    .brand { text-align: center; }
+    .brand img { width: 72px; height: 72px; object-fit: contain; }
+    h1 { margin: 12px 0 0; font-size: 30px; }
+    h1 span, a { color: #008fc8; }
+    .label { font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #008fc8; }
+    .intro { text-align: center; color: #60788d; margin: 18px 0 24px; }
+    .fields { display: grid; gap: 16px; }
+    label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: #60788d; }
+    input { width: 100%; padding: 13px 15px; border: 1px solid #d8e2ea; border-radius: 11px; background: white; color: #17324a; font: inherit; }
+    button { padding: 13px; border: 0; border-radius: 11px; background: linear-gradient(110deg, #009ce5, #00bbc0); color: white; font: 600 16px system-ui, sans-serif; cursor: pointer; }
+    .back, .note { text-align: center; font-size: 14px; color: #60788d; }
+    a { font-weight: 600; }
+    .note { margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <img src="/logo.png" alt="GoVan">
+      <h1>Go<span>Van</span></h1>
+      <div class="label">SUPER ADMIN PORTAL</div>
+    </div>
+    <p class="intro">Create a Super Admin account</p>
+    <form class="fields" id="signup-form">
+      <label>Email <input type="email" placeholder="Email address" autocomplete="email" required></label>
+      <label>Password <input type="password" placeholder="Password" autocomplete="new-password" required></label>
+      <label>Confirm password <input type="password" placeholder="Confirm password" autocomplete="new-password" required></label>
+      <button type="submit">Create account</button>
+    </form>
+    <p class="note" id="form-status" role="status">Account creation is not connected yet.</p>
+    <p class="back">Already have an account? <a href="/">Back to sign in</a></p>
+  </main>
+  <script>
+    document.getElementById('signup-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      document.getElementById('form-status').textContent = 'Form submitted. Account creation is not connected yet.';
+    });
+  </script>
+</body>
+</html>

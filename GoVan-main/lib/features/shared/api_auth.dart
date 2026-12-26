@@ -175,6 +175,7 @@ class AuthService {
     required String email,
     required String password,
     required int organizationId,
+    String role = 'passenger',
   }) async {
     await api.request(
       '/auth/member-signup',
@@ -183,7 +184,7 @@ class AuthService {
         'name': name,
         'email': email,
         'password': password,
-        'role': 'passenger',
+        'role': role,
         'organization_id': organizationId,
       },
     );

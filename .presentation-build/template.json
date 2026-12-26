@@ -1,0 +1,650 @@
+{
+  "records": [
+    {
+      "id": "sl/y90nupkv",
+      "index": 0,
+      "elements": [
+        {
+          "id": "sh/547294r6",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Final Year Project: \n[Project Title]",
+          "position": {
+            "left": 102.4,
+            "top": 261.83,
+            "width": 1075.2,
+            "height": 250.67
+          }
+        },
+        {
+          "id": "sh/k3yl0zql",
+          "name": "Subtitle 2",
+          "kind": "textbox",
+          "text": "Project ID: ",
+          "position": {
+            "left": 102.86,
+            "top": 522.17,
+            "width": 1075.2,
+            "height": 125.15
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/hwbqtkby",
+      "index": 1,
+      "elements": [
+        {
+          "id": "sh/7e9832x0",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Project Team",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/6d07axwf",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Student Full Name (Roll #)\nStudent Full Name (Roll #)\nStudent Full Name (Roll #)\n\nSupervisor: \n\n",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/ofy9wn61",
+      "index": 2,
+      "elements": [
+        {
+          "id": "sh/ril4ji5c",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Table of Content",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/6hcnado7",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Problem \nSolution\nProgress Report Summary\nRequirements\nDesign\nImplementation\nNext Steps\nPrototype / Report",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/jyx0ra1s",
+      "index": 3,
+      "elements": [
+        {
+          "id": "sh/1cj2d8b6",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Introduction & Background",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/0ba143al",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/i107q5of",
+      "index": 4,
+      "elements": [
+        {
+          "id": "sh/a143yxc3",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Problem Statement",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/bmdk72d8",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/x8f69ofe",
+      "index": 5,
+      "elements": [
+        {
+          "id": "sh/yhg7epsj",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Solution",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/zi98nu94",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/gnmp4jqx",
+      "index": 6,
+      "elements": [
+        {
+          "id": "sh/cb2tkvap",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Features and Scope",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/dcbud0ra",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/fu1gfa1s",
+      "index": 7,
+      "elements": [
+        {
+          "id": "sh/18byd4zy",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Requirements",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/g72x4zyd",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Elicitation Techniques / Tools\nInterviews\nMarket/Literature Survey\nWire Framing / Prototyping\netc.\nSpecification / Documentation\nSRS\n",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/udsvah03",
+      "index": 8,
+      "elements": [
+        {
+          "id": "sh/1cfmhgne",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Requirements",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/0b65obm9",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "List of Different Users\nAdmin\nOwner\nCustomer\netc.\nUse Cases\nFunctional & Non Functional Requirements",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/m90b6t0r",
+      "index": 9,
+      "elements": [
+        {
+          "id": "sh/xc3mho32",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Use Case Diagram",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/cbu58j2h",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/jetc3ut0",
+      "index": 10,
+      "elements": [
+        {
+          "id": "sh/xcryxg7y",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Functional & Non Functional Requirements",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/wbih4b6d",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/8f2psfyx",
+      "index": 11,
+      "elements": [
+        {
+          "id": "sh/1gbm9s3a",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "System Design",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/0f2lgnmp",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Architecture Design\nEntity Relationship Diagram\nClass Diagram\nSequence / Collaboration Diagram\nActivity Diagram\n",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/hgzapcr6",
+      "index": 12,
+      "elements": [
+        {
+          "id": "sh/q50nydsj",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Architecture Design",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/bq9orito",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/6lsnupw7",
+      "index": 13,
+      "elements": [
+        {
+          "id": "sh/xc7eds76",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Entity Relationship Diagram",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/wbydknq1",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/vaxsvy10",
+      "index": 14,
+      "elements": [
+        {
+          "id": "sh/547mhg3m",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Class Diagram",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/k3y5ov21",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/gny5sjyp",
+      "index": 15,
+      "elements": [
+        {
+          "id": "sh/8z2h8bq1",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Sequence / Collaboration Diagram",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/9kby1g7m",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/14bup87q",
+      "index": 16,
+      "elements": [
+        {
+          "id": "sh/1c7e50ni",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Activity Diagram",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/gbedwfmx",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/y5wne50z",
+      "index": 17,
+      "elements": [
+        {
+          "id": "sh/wrelszu9",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Implementation",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/hsn2l4bu",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Development Tools & Technologies\nBest Practices / Coding Standards\nLibraries / Components / Web Services\n",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/nid43ytk",
+      "index": 18,
+      "elements": [
+        {
+          "id": "sh/ap0z6lkb",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Challenges",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/vq9gfqlw",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/zyxsni5k",
+      "index": 19,
+      "elements": [
+        {
+          "id": "sh/xozqx87q",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Prototype",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/wn6po365",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/m1wvqtk3",
+      "index": 20,
+      "elements": [
+        {
+          "id": "sh/1gbmxs7a",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Screenshots",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/0f2lon6p",
+          "name": "Content Placeholder 2",
+          "kind": "shape",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "sl/5onypobq",
+      "index": 21,
+      "elements": [
+        {
+          "id": "sh/6987itcr",
+          "name": "Title 1",
+          "kind": "textbox",
+          "text": "Report",
+          "position": {
+            "left": 52.11,
+            "top": 34.7,
+            "width": 1176.69,
+            "height": 84.76
+          }
+        },
+        {
+          "id": "sh/7a18rydc",
+          "name": "Content Placeholder 2",
+          "kind": "textbox",
+          "text": "Link to report",
+          "position": {
+            "left": 52.11,
+            "top": 144,
+            "width": 1176.69,
+            "height": 504.5
+          }
+        }
+      ]
+    }
+  ]
+}

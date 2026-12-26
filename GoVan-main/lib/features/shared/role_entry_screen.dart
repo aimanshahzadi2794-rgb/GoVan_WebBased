@@ -8,6 +8,7 @@ import 'api_auth.dart';
 import 'design_system.dart';
 import 'demo_role_home_screen.dart';
 import 'models.dart';
+import 'route_search_panel.dart';
 
 enum _EntryMode { welcome, login, signup }
 
@@ -30,8 +31,10 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
   final _confirmPassword = TextEditingController();
   final _loginForm = GlobalKey<FormState>();
   final _signupForm = GlobalKey<FormState>();
+  final _formSection = GlobalKey();
 
   bool _institutional = false;
+  String _signupRole = 'passenger';
   bool _demoMode = false;
   bool _loading = false;
   bool _organizationsLoading = false;
@@ -56,8 +59,11 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       _mode = next;
       _error = null;
       _notice = null;
+      if (next == _EntryMode.signup) {
+        _institutional = false;
+        _signupRole = 'passenger';
+      }
     });
-    if (next == _EntryMode.signup) _institutional = false;
   }
 
   Future<void> _loadOrganizations() async {
@@ -67,8 +73,10 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       if (!mounted) return;
       setState(() {
         _organizations = organizations;
-        if (_selectedOrganizationId == null && organizations.isNotEmpty) {
-          _selectedOrganizationId = organizations.first['id'] as int;
+        if (!organizations.any(
+          (item) => item['id'] == _selectedOrganizationId,
+        )) {
+          _selectedOrganizationId = null;
         }
       });
     } on ApiFailure catch (e) {
@@ -114,6 +122,7 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         email: _email.text.trim(),
         password: _password.text,
         organizationId: organizationId,
+        role: _signupRole,
       );
       if (!mounted) return;
       setState(() {
@@ -172,6 +181,29 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     return AuthScaffold(
       title: title,
       subtitle: subtitle,
+      leadContent: RouteSearchPanel(
+        api: _auth.api,
+        onChooseOrganization: (id, role) {
+          setState(() {
+            _selectedOrganizationId = id;
+            _mode = _EntryMode.signup;
+            _institutional = true;
+            _signupRole = role;
+            _error = null;
+            _notice = null;
+          });
+          _loadOrganizations();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final formContext = _formSection.currentContext;
+            if (mounted && formContext != null) {
+              Scrollable.ensureVisible(
+                formContext,
+                duration: const Duration(milliseconds: 300),
+              );
+            }
+          });
+        },
+      ),
       onBack: _mode == _EntryMode.welcome
           ? null
           : () => _switchMode(_EntryMode.welcome),
@@ -185,25 +217,31 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
         ],
       ),
       footer: _buildFooter(),
-      child: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeIn,
-        transitionBuilder: (child, anim) => FadeTransition(
-          opacity: anim,
-          child: SlideTransition(
-            position: Tween(
-              begin: const Offset(0, 0.04),
-              end: Offset.zero,
-            ).animate(anim),
-            child: child,
+      child: Column(
+        key: _formSection,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 300),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, 0.04),
+                  end: Offset.zero,
+                ).animate(anim),
+                child: child,
+              ),
+            ),
+            child: switch (_mode) {
+              _EntryMode.welcome => _buildWelcomeActions(),
+              _EntryMode.login => _buildLoginForm(),
+              _EntryMode.signup => _buildSignupForm(),
+            },
           ),
-        ),
-        child: switch (_mode) {
-          _EntryMode.welcome => _buildWelcomeActions(),
-          _EntryMode.login => _buildLoginForm(),
-          _EntryMode.signup => _buildSignupForm(),
-        },
+        ],
       ),
     );
   }
@@ -267,27 +305,17 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
       key: const ValueKey('welcome'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.route_rounded, size: 52, color: AuthColors.primary),
-        const SizedBox(height: 12),
-        Text(
-          'One platform for school journeys',
-          textAlign: TextAlign.center,
-          style: AuthText.label.copyWith(fontSize: 16),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Find transport, coordinate rides and stay informed.',
-          textAlign: TextAlign.center,
-          style: AuthText.subtitle,
-        ),
-        const SizedBox(height: 24),
+        Text('Get started', style: AuthText.title.copyWith(fontSize: 19)),
+        const SizedBox(height: 14),
         AuthButton(
           label: 'Sign in',
+          icon: Icons.login_rounded,
           onPressed: () => _switchMode(_EntryMode.login),
         ),
         const SizedBox(height: 12),
         AuthButton(
           label: 'Create account',
+          icon: Icons.person_add_alt_1_rounded,
           outlined: true,
           onPressed: () => _switchMode(_EntryMode.signup),
         ),
@@ -401,8 +429,11 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     );
   }
 
-  void _joinOrganization() {
-    setState(() => _institutional = true);
+  void _joinOrganization(String role) {
+    setState(() {
+      _institutional = true;
+      _signupRole = role;
+    });
     _loadOrganizations();
   }
 
@@ -433,8 +464,10 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
     String title,
     String detail,
     IconData icon,
-    VoidCallback action,
-  ) => Material(
+    VoidCallback action, {
+    Color accent = AuthColors.primary,
+    Color tint = const Color(0xFFE0F2FF),
+  }) => Material(
     color: AuthColors.field,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
@@ -450,10 +483,10 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
             Container(
               padding: const EdgeInsets.all(11),
               decoration: BoxDecoration(
-                color: const Color(0xFFE1F4F3),
+                color: tint,
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: AuthColors.primary),
+              child: Icon(icon, color: accent),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -489,21 +522,35 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
             'Parent / Guardian',
             'Find and monitor transport for your child.',
             Icons.family_restroom_rounded,
-            _guardianAccount,
+            () => _joinOrganization('guardian'),
+            accent: const Color(0xFF007F86),
+            tint: const Color(0xFFDDF4F1),
           ),
           const SizedBox(height: 10),
           _roleOption(
             'Student',
             'Join your school or institution.',
             Icons.school_rounded,
-            _joinOrganization,
+            () => _joinOrganization('passenger'),
+            accent: const Color(0xFF3D65C5),
+            tint: const Color(0xFFE2E9FF),
           ),
           const SizedBox(height: 10),
           _roleOption(
             'Driver',
-            'Register as an independent transport provider.',
+            'Request access to an organization as a driver.',
             Icons.directions_bus_rounded,
-            () => _driverAccount(false),
+            () => _joinOrganization('driver'),
+            accent: const Color(0xFF9B6511),
+            tint: const Color(0xFFFFEBC4),
+          ),
+          TextButton(
+            onPressed: _guardianAccount,
+            child: const Text('Independent guardian signup'),
+          ),
+          TextButton(
+            onPressed: () => _driverAccount(false),
+            child: const Text('Independent driver signup'),
           ),
           TextButton(
             onPressed: () => _driverAccount(true),
@@ -521,7 +568,11 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Student institutional onboarding', style: AuthText.label),
+              Text(switch (_signupRole) {
+                'guardian' => 'Parent / guardian organization signup',
+                'driver' => 'Driver organization signup',
+                _ => 'Student organization signup',
+              }, style: AuthText.label),
               const SizedBox(height: 18),
               AuthField(
                 controller: _name,
@@ -545,7 +596,19 @@ class _RoleEntryScreenState extends State<RoleEntryScreen> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<int>(
-                initialValue: _selectedOrganizationId,
+                key: ValueKey(
+                  _organizations.any(
+                        (item) => item['id'] == _selectedOrganizationId,
+                      )
+                      ? _selectedOrganizationId
+                      : null,
+                ),
+                initialValue:
+                    _organizations.any(
+                      (item) => item['id'] == _selectedOrganizationId,
+                    )
+                    ? _selectedOrganizationId
+                    : null,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Organization'),
                 hint: Text(

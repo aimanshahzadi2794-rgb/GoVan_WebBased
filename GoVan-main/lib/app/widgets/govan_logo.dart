@@ -4,9 +4,10 @@ import '../theme/govan_colors.dart';
 /// Official GoVan logo asset integration point.
 ///
 /// Defaults to the supplied GoVan brand image at
-/// `assets/images/govan_logo.jpg`. Pass [assetPath] as `null` (or override it)
+/// `assets/images/govan_logo_mark.png`, cropped from the supplied logo.
+/// Pass [assetPath] as `null` (or override it)
 /// to render an alternative asset or the neutral fallback badge.
-const String kGoVanOfficialLogoAsset = 'assets/images/govan_logo.jpg';
+const String kGoVanOfficialLogoAsset = 'assets/images/govan_logo_mark.png';
 
 enum GoVanLogoSize { small, medium, large }
 

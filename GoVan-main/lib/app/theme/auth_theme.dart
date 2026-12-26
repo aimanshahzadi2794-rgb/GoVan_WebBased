@@ -7,19 +7,21 @@ import 'package:google_fonts/google_fonts.dart';
 class AuthColors {
   AuthColors._();
 
-  static const primary = Color(0xFF087F83);
+  static const primary = Color(0xFF0077B5);
+  static const brandBlue = Color(0xFF0093E0);
+  static const brandTeal = Color(0xFF00C2C9);
   static const heading = Color(0xFF102A43);
   static const body = Color(0xFF52677B);
-  static const field = Color(0xFFF5F8FC);
-  static const fieldBorder = Color(0xFFD9E4EB);
+  static const field = Color(0xFFF3F6FC);
+  static const fieldBorder = Color(0xFFDCE5F2);
   static const error = Color(0xFFB42338);
   static const success = Color(0xFF087F70);
-  static const bgTop = Color(0xFFE8F7F8);
+  static const bgTop = Color(0xFFDDF2FF);
 
   static const background = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFFE8F7F8), Color(0xFFF5F8FC), Color(0xFFFFFFFF)],
+    colors: [bgTop, Color(0xFFD9E3FF), Color(0xFFF5F6FF)],
     stops: [0.0, 0.5, 1.0],
   );
 }

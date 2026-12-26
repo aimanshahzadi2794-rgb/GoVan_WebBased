@@ -1,0 +1,209 @@
+P46 [Heading 1] Dedication
+P75 [Heading 1] Acknowledgements
+P99 [Heading 1] Executive Summary
+P119 [Heading 1] Table of Contents
+P125 [Heading 1] List of Figures
+P149 [Heading 1] List of Tables
+P175 [Heading 1] Chapter 1
+P176 [Heading 1] Introduction
+P187 [Heading 2] Background & Industry Real-World Context
+P192 [Heading 2] Standardized Problem Statement
+P196 [Heading 2] SCAMPER Ideation Framework & Concept Selection
+P201 [Heading 2] Motivations and Challenges
+P205 [Heading 2] Goals and Objectives
+P210 [Heading 2] Literature Review/Existing Solutions
+P214 [Heading 2] Customer Fieldwork & Interview Log (7–10 Documented Interviews)
+P219 [Heading 2] Interview Questions
+P223 [Heading 2] Customer Interview Responses
+P226 [Heading 2] Empirical Problem Validation & User Personas
+P233 [Heading 2] Target Customer Identification
+P235 [Heading 2] Customer Persona
+P237 [Heading 2] Problem Validation
+P240 [Heading 2] Product Opportunities
+P242 [Heading 2] Product Idea Improvement
+P244 [Heading 2] Proposed Solution & Unique Value Proposition (UVP) Formula
+P249 [Heading 2] Commercial Viability & Pivot Rationale (Persevere, Pivot, or Drop)
+P251 [Heading 2] Project Plan
+P256 [Heading 2] Work Breakdown Structure
+P258 [Heading 2] Roles & Responsibility Matrix
+P262 [Heading 2] Gantt Chart & Milestone Schedule
+P264 [Heading 2] Report Outline
+P274 [Heading 1] Chapter 2
+P275 [Heading 1] Software Requirement Specifications
+P287 [Heading 2] Introduction
+P288 [Heading 2] Purpose
+P291 [Heading 2] Document Conventions
+P294 [Heading 2] Intended Audience and Reading Suggestions
+P296 [Heading 2] Product Scope
+P299 [Heading 2] References
+P308 [Heading 2] Overall Description
+P309 [Heading 2] Product Perspective
+P313 [Heading 2] Product Functions
+P327 [Heading 2] User Classes and End-User Personas
+P331 [Heading 2] Operating Environment
+P333 [Heading 2] Design and Implementation Constraints
+P335 [Heading 2] User Documentation
+P337 [Heading 2] Assumptions and Dependencies
+P339 [Heading 2] External Interface Requirements
+P341 [Heading 2] User Interfaces
+P343 [Heading 2] Hardware Interfaces
+P345 [Heading 2] Software Interfaces
+P347 [Heading 2] Communications Interfaces
+P350 [Heading 2] System Features & Functional Requirements
+P354 [Heading 2] Live GPS Tracking & ETA (SF7)
+P359 [Heading 3] 2.4.2 Route Verification & Stop Monitoring (SF5)
+P364 [Heading 3] 2.4.3 Emergency SOS (SF9)
+P368 [Heading 2] Other Nonfunctional Requirements
+P369 [Heading 3] 2.5.1 Performance Requirements
+P370 [Heading 3] 2.5.2 Safety Requirements
+P372 [Heading 3] 2.5.3 Security Requirements
+P374 [Heading 3] 2.5.4 Software Quality Attributes
+P375 [Heading 3] 2.5.5 Business Rules
+P383 [Heading 2] Other Requirements
+P392 [Heading 1] Chapter 3
+P393 [Heading 1] Use Case Analysis
+P417 [Heading 2] Use Case Model
+P420 [Heading 2] Use Case Descriptions
+P450 [Heading 2] End-User Journey Mapping & Digital Touchpoints
+P453 [Heading 1] Chapter 4
+P454 [Heading 1] System Architecture & Detailed Design
+P466 [Heading 2] Architecture Diagram
+P468 [Heading 2] Domain Model
+P488 [Heading 2] Entity Relationship Diagram with data dictionary
+P494 [Heading 3] 4.3.1 Data Dictionary
+P500 [Heading 2] Class Diagram
+P510 [Heading 2] Sequence / Collaboration Diagram
+P519 [Heading 2] Operation contracts
+P523 [Heading 2] Activity Diagram
+P528 [Heading 2] State Transition Diagram
+P533 [Heading 2] Component Diagram
+P536 [Heading 2] Deployment Diagram
+P539 [Heading 2] Data Flow diagram
+P544 [Heading 1] Chapter 5
+P545 [Heading 1] Technical Implementation & Development
+P556 [Heading 2] Problem
+P558 [Heading 2] Target Customer Identification
+P560 [Heading 2] Value Proposition
+P562 [Heading 2] MVP Concept
+P564 [Heading 2] MVP Solution / Prototype Design
+P567 [Heading 2] Experiment / User Testing Plan
+P569 [Heading 2] Success Metrics
+P571 [Heading 2] Build–Measure–Learn Cycle
+P572 [Heading 2] Live Platform Launch & Initial Marketing Traction Statistics
+P577 [Heading 2] Results & Insights
+P580 [Heading 2] Decision Making
+P582 [Heading 2] Risks in MVP
+P584 [Heading 2] Assumptions Revisited
+P586 [Heading 2] MVP / Prototype Cost Estimation
+P588 [Heading 2] Final Evaluation
+P595 [Heading 2] Tech Stack, Components, Libraries, Web Services and stubs & Frameworks
+P598 [Heading 2] Deployment Environment
+P601 [Heading 2] Git Repository Architecture & Folder Layout
+P672 [Heading 2] Tools and Techniques
+P675 [Heading 2] Best Practices / Coding Standards
+P679 [Heading 2] Coding Standards, Version Control & CI/CD
+P683 [Heading 2] Interactive Figma Wireframe User Flows & Screenshots
+P692 [Heading 1] Chapter 6
+P693 [Heading 1] Business Model, Commercialization & Financial Strategy
+P701 [Heading 2] CHAPTER 6: Business Model, Commercial Strategy & Financial Plan
+P703 [Heading 2] 6.1 Value Proposition Canvas
+P706 [Heading 2] 6.2 Validated 9-Block Business Model Canvas (BMC)
+P710 [Heading 2] 6.3 Strategic Market Analysis (PESTLE, Porter's 5 Forces, SWOT)
+P713 [Heading 3] Define Your Market
+P715 [Heading 3] Competitive Rivalry (Force 1)
+P719 [Heading 3] Threat of New Entrants (Force 2)
+P723 [Heading 3] Threat of Substitutes (Force 3)
+P727 [Heading 3] Bargaining Power of Buyers (Force 4)
+P732 [Heading 3] Bargaining Power of Suppliers (Force 5)
+P737 [Heading 3] Overall Industry Analysis
+P740 [Heading 3] Strategic Insights
+P743 [Heading 3] Conclusion
+P747 [Heading 2] SWOT Analysis
+P748 [Heading 3] Strengths
+P751 [Heading 3] Weaknesses
+P754 [Heading 3] Opportunities
+P757 [Heading 3] Threats
+P760 [Heading 3] SWOT Strategy Reflection
+P762 [Heading 2] Market Sizing Calculations (Bottom-Up TAM, SAM, SOM)
+P766 [Heading 2] Go-To-Market (GTM) Strategy & 4Ps Marketing Mix
+P770 [Heading 2] Financial Plan & Unit Economics
+P772 [Heading 2] 6.7.1.  CapEx & OpEx Cost Structure Breakdown
+P776 [Heading 2] 6.7.2.  COCOMO Software Cost Estimation
+P780 [Heading 2] 6.7.3.  12-Month Cash Flow Statement & Net Monthly Burn Rate
+P784 [Heading 2] 6.7.4. Customer Acquisition Cost (CAC) vs. Lifetime Value (LTV)
+P788 [Heading 2] 6.7.5 Break-Even Volume Analysis
+P792 [Heading 2] Legal Structure (SECP), Corporate Governance & IP Strategy
+P797 [Heading 2] Risk Management Matrix
+P802 [Heading 2] Risk Mitigation Strategies
+P805 [Heading 2] Contingency Planning
+P807 [Heading 2] Risk Monitoring
+P809 [Heading 2] Risk Impact Analysis
+P812 [Heading 2] Risk Summary
+P814 [Heading 2] Final Evaluation
+P816 [Heading 2] Reflection
+P819 [Heading 1] Chapter 7
+P820 [Heading 1] Building Brand Strategy & Team & Growth Plan
+P828 [Heading 2] Brand Strategy
+P831 [Heading 2] Brand Messaging
+P834 [Heading 2] Brand Identity (Visual System)
+P837 [Heading 2] Brand Guidelines (Brand Book)
+P840 [Heading 2] Digital Branding Strategy
+P842 [Heading 2] Digital Branding Assets
+P845 [Heading 2] Marketing & Promotional Materials
+P848 [Heading 2] Product Branding Elements (Packaging design)
+P851 [Heading 2] Corporate Branding Materials
+P854 [Heading 2] Environmental & Experiential Branding
+P857 [Heading 2] Legal & Protection Elements
+P860 [Heading 2] Brand Management & Consistency Tools
+P863 [Heading 2] Customer Experience (CX) Branding
+P866 [Heading 2] Internal Branding
+P869 [Heading 2] Brand Metrics (KPIs)
+P902 [Heading 2] Team Vision
+P904 [Heading 2] Roles & Responsibilities
+P906 [Heading 2] Hiring vs Outsourcing
+P908 [Heading 2] Hiring Plan
+P917 [Heading 2] Employee Retention Strategy
+P920 [Heading 2] Founder Dynamics
+P923 [Heading 2] Leadership Strategy
+P925 [Heading 2] Company Culture
+P927 [Heading 2] Team Risks
+P931 [Heading 2] Final Evaluation
+P938 [Heading 2] Current Startup Stage
+P940 [Heading 2] Growth Strategy Selection
+P944 [Heading 2] Market Expansion
+P946 [Heading 2] Product Diversification
+P948 [Heading 2] Systems & Automation
+P950 [Heading 2] Strategic Partnerships
+P954 [Heading 2] Metrics That Matter
+P959 [Heading 2] Growth Projections
+P961 [Heading 2] Scaling Risks
+P963 [Heading 2] Scaling Roadmap
+P967 [Heading 2] Final Evaluation
+P1003 [Heading 1] Chapter 8
+P1004 [Heading 1] Testing and Evaluation
+P1017 [Heading 2] Master Test Strategy & Test Plan Matrix
+P1020 [Heading 2] Use Case Testing
+P1021 [Heading 2] Equivalence partitioning
+P1022 [Heading 2] Boundary value analysis
+P1023 [Heading 2] Data flow testing
+P1024 [Heading 2] Unit testing
+P1025 [Heading 2] Integration testing
+P1026 [Heading 2] Performance testing
+P1027 [Heading 2] Stress Testing
+P1036 [Heading 1] Chapter 9
+P1037 [Heading 1] Summary, Conclusion, Future Enhancements & Commercial Roadmap
+P1046 [Heading 2] Project Summary
+P1053 [Heading 2] Achievements and Improvements
+P1056 [Heading 2] System Usability Scale (SUS) Beta Onboarding Results (20+ Users)
+P1059 [Heading 2] Pilot User Acquisition & Traction Metrics
+P1063 [Heading 2] Critical Review  & Limitations
+P1067 [Heading 2] Lessons Learnt
+P1071 [Heading 2] Future Enhancements/Recommendations
+P1074 [Heading 2] 3–5 Year Commercial Growth & Investment Roadmap
+P1096 [Heading 1] Appendices
+P1108 [Heading 1] Appendix A: User Manual
+P1138 [Heading 1] Appendix B: Administrator Manual
+P1167 [Heading 1] Appendix C: Information / Promotional Material
+P1210 [Heading 2] Appendix D: Customer Fieldwork Transcripts & Survey Logs
+P1221 [Heading 1] Appendix [no.]: Appendix Title
+P1253 [Heading 1] Reference and Bibliography

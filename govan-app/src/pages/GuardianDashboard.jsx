@@ -3,6 +3,7 @@ import TransportDiscovery from "../components/TransportDiscovery.jsx";
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 import PassengerLiveRoute from "../components/PassengerLiveRoute.jsx";
+import GuardianBookingHistory from "../components/GuardianBookingHistory.jsx";
 
 export default function GuardianDashboard({ user }) {
   const [passengers, setPassengers] = useState([]);
@@ -31,6 +32,7 @@ export default function GuardianDashboard({ user }) {
   return (
     <div className="container">
       <TransportDiscovery passengers={passengers} />
+      <GuardianBookingHistory passengers={passengers} />
       <div className="passenger-hero">
         <h2>{dashboardGreeting(user.name)}</h2>
         <p className="hero-sub">Your children and dependents linked to GoVan.</p>

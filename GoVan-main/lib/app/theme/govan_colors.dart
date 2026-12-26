@@ -9,6 +9,9 @@ class GoVanColors {
 
   // ── Core brand ──────────────────────────────────────────────
   static const navy = Color(0xFF102A43); // Deep navy
+  static const brandBlue = Color(0xFF0093E0);
+  static const brandTeal = Color(0xFF00C2C9);
+  static const brandPrimary = Color(0xFF0077B5);
   static const teal = Color(0xFF0D9488); // Primary accent
   static const sky = Color(0xFF38BDF8); // Interactive / links
   static const amber = Color(0xFFF5B544); // Warning / pending
@@ -30,7 +33,7 @@ class GoVanColors {
   static const brandGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [navy, Color(0xFF134E6F), teal],
+    colors: [brandBlue, brandTeal],
   );
 
   static const splashGradient = LinearGradient(

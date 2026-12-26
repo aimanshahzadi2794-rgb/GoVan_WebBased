@@ -30,9 +30,13 @@ class UserRole(str, enum.Enum):
 
 class OrganizationType(str, enum.Enum):
     school = "school"
+    college = "college"
     university = "university"
+    office = "office"
+    university_office = "university_office"
     company = "company"
     fleet_owner = "fleet_owner"
+    other = "other"
 
 
 class Organization(Base):

@@ -4,6 +4,7 @@ import { api } from "../api";
 import StatusPill from "../components/StatusPill.jsx";
 import PassengerLiveRoute from "../components/PassengerLiveRoute.jsx";
 import EmergencyPanel from "../components/EmergencyPanel.jsx";
+import RebookRoute from "../components/RebookRoute.jsx";
 
 export default function PassengerDashboard({ user }) {
   const [routes, setRoutes] = useState([]);
@@ -237,7 +238,7 @@ export default function PassengerDashboard({ user }) {
                 <th>Route</th>
                 <th>Boarding</th>
                 <th>Drop-off</th>
-                <th>Booked</th>
+                <th>Service date</th>
                 <th>Status</th>
                 <th></th>
               </tr>
@@ -248,11 +249,12 @@ export default function PassengerDashboard({ user }) {
                   <td>{routes.find((r) => r.id === b.route_id)?.name || b.route_id}</td>
                   <td>{b.boarding_stop_name || routes.find((r) => r.id === b.route_id)?.stops?.find((stop) => stop.id === b.boarding_stop_id)?.name || "—"}</td>
                   <td>{b.dropoff_stop_name || routes.find((r) => r.id === b.route_id)?.stops?.find((stop) => stop.id === b.dropoff_stop_id)?.name || "—"}</td>
-                  <td>{new Date(b.created_at).toLocaleDateString()}</td>
+                  <td>{b.service_date || "Not set"}</td>
                   <td>
                     <StatusPill status={b.status} />
                   </td>
                   <td>
+                    <RebookRoute booking={b} onSubmitted={refresh} />
                     {b.status === "confirmed" && (
                       <button className="secondary" onClick={() => cancel(b.id)}>
                         Cancel

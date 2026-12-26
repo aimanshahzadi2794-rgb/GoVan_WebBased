@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import RouteSearch from "../components/RouteSearch";
 
 export default function Login({ onLoggedIn }) {
   const [resetToken, setResetToken] = useState(
@@ -22,10 +23,12 @@ export default function Login({ onLoggedIn }) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [organizations, setOrganizations] = useState([]);
   const [organizationId, setOrganizationId] = useState("");
+  const [memberRole, setMemberRole] = useState("passenger");
   const [organizationsLoading, setOrganizationsLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const formSection = useRef(null);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -44,7 +47,7 @@ export default function Login({ onLoggedIn }) {
       .then((items) => {
         if (!active) return;
         setOrganizations(items);
-        setOrganizationId(items.length ? String(items[0].id) : "");
+        setOrganizationId((current) => items.some((item) => String(item.id) === current) ? current : "");
       })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setOrganizationsLoading(false); });
@@ -88,7 +91,7 @@ export default function Login({ onLoggedIn }) {
           name,
           email,
           password,
-          role: 'passenger',
+          role: memberRole,
           organization_id: Number(organizationId),
         });
         setPassword("");
@@ -143,10 +146,21 @@ export default function Login({ onLoggedIn }) {
 
       <div className="login-card">
         <div className="login-logo">
-          <img src="/logo.svg" alt="GoVan" />
+          <img src="/logo.png" alt="GoVan" />
           <div className="wordmark">
             Go<span>Van</span>
           </div>
+        </div>
+        <RouteSearch onChooseOrganization={(id, role) => {
+          setOrganizationId(String(id));
+          setMemberRole(role);
+          setError("");
+          setNotice("");
+          setMode("register");
+          requestAnimationFrame(() => formSection.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+        }} />
+        <div ref={formSection} className="entry-form-heading">
+          <h1>{mode === "login" ? "Welcome back" : mode === "choose" ? "Create an account" : mode === "register" ? (memberRole === "guardian" ? "Guardian signup" : memberRole === "driver" ? "Driver signup" : "Student signup") : mode === "guardian" || mode === "guardian-complete" ? "Parent / Guardian" : mode === "driver-register" ? "Driver signup" : "Account access"}</h1>
         </div>
         <p className="sub">
           {mode === "guardian" && "Create an independent guardian account"}
@@ -161,9 +175,11 @@ export default function Login({ onLoggedIn }) {
         </p>
 
         {mode === "choose" ? <div className="auth-switch">
-          <button onClick={() => setMode("guardian")}>Parent / Guardian</button>
-          <button onClick={() => setMode("register")}>Student</button>
-          <button onClick={() => setMode("driver-register")}>Driver</button>
+          <button onClick={() => { setMemberRole("guardian"); setOrganizationId(""); setMode("register"); }}>Parent / Guardian</button>
+          <button onClick={() => { setMemberRole("passenger"); setOrganizationId(""); setMode("register"); }}>Student</button>
+          <button onClick={() => { setMemberRole("driver"); setOrganizationId(""); setMode("register"); }}>Driver</button>
+          <button onClick={() => setMode("guardian")}>Independent guardian</button>
+          <button onClick={() => setMode("driver-register")}>Independent driver</button>
 
           <button onClick={() => setMode("login")}>Back to sign in</button>
         </div> : <form onSubmit={submit}>

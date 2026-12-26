@@ -58,6 +58,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           ('Home', Icons.home_rounded),
           ('Routes', Icons.route_rounded),
           ('Trips', Icons.directions_bus_rounded),
+          ('Bookings', Icons.event_note_rounded),
           ('Updates', Icons.notifications_none_rounded),
           ('Profile', Icons.person_outline_rounded),
         ]
@@ -264,10 +265,10 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         _user = user;
         _routes = _rows(
           result[0],
-        ).where((x) => x['is_synthetic'] != true).toList();
+        ).where((x) => user['is_synthetic'] == true || x['is_synthetic'] != true).toList();
         _bookings = _rows(
           result[1],
-        ).where((x) => x['is_synthetic'] != true).toList();
+        ).where((x) => user['is_synthetic'] == true || x['is_synthetic'] != true).toList();
         _trips = _rows(
           result[2],
         ).where((x) => x['is_simulated'] != true).toList();
@@ -486,6 +487,15 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           ),
         ]).toList();
       }
+      if (_tab == 3) {
+        return [
+          _section('Booking history'),
+          if (_bookings.isEmpty)
+            _empty('No bookings yet', 'Your route bookings will appear here.')
+          else
+            ..._bookings.map(_guardianBookingCard),
+        ];
+      }
       return [
         StudentTransportPanel(api: _api),
         ..._homePage(
@@ -561,6 +571,8 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
     _section(firstTitle),
     if (first.isEmpty)
       _empty(emptyTitle, emptyText)
+    else if (_student && firstTitle == 'My bookings')
+      ...first.take(5).map(_guardianBookingCard)
     else
       ...first
           .take(5)
@@ -1165,7 +1177,9 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       borderRadius: BorderRadius.circular(17),
       border: Border.all(color: GoVanColors.line),
     ),
-    child: ListTile(
+    child: Column(
+      children: [
+    ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
       leading: Container(
         width: 42,
@@ -1193,7 +1207,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
           style: const TextStyle(color: GoVanColors.muted, height: 1.4),
         ),
       ),
-      trailing: booking['status'] == 'pending'
+      trailing: _guardian && booking['status'] == 'pending'
           ? PopupMenuButton<String>(
               tooltip: 'Request options',
               onSelected: (_) => _cancelGuardianBooking(booking),
@@ -1203,7 +1217,41 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
             )
           : _bookingStatus(booking['status']?.toString() ?? 'pending'),
     ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: _busy ? null : () => _rebookRoute(booking),
+            icon: const Icon(Icons.replay_rounded, size: 18),
+            label: const Text('Book again'),
+          ),
+        ),
+      ],
+    ),
   );
+
+  Future<void> _rebookRoute(_Row booking) async {
+    if (_busy) return;
+    if (_guardian && !_children.any((child) => child['id'] == booking['passenger_id'])) {
+      _message('This passenger is no longer linked to your account.');
+      return;
+    }
+    final routeId = booking['route_id'];
+    if (routeId == null) {
+      _message('This route is no longer available.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final route = _Row.from(await _get('/routes/$routeId') as Map);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await _requestRide(route, previous: booking);
+    } on ApiFailure catch (e) {
+      if (mounted) _message(e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _cancelGuardianBooking(_Row booking) async {
     try {
@@ -1365,7 +1413,7 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
       ),
   ];
 
-  Future<void> _requestRide(_Row route) async {
+  Future<void> _requestRide(_Row route, {_Row? previous}) async {
     final stops = (route['stops'] as List? ?? const [])
         .whereType<Map>()
         .toList();
@@ -1385,9 +1433,10 @@ class _RoleHomeScreenState extends State<RoleHomeScreen> {
         route: route,
         children: _children,
         requireStudent: _guardian,
+        previous: previous,
       ),
     );
-    if (result == null) return;
+    if (result == null || !mounted) return;
     setState(() => _busy = true);
     try {
       await _api.request('/bookings/requests', method: 'POST', data: result);
@@ -1664,10 +1713,12 @@ class _RideRequestDialog extends StatefulWidget {
     required this.route,
     required this.children,
     required this.requireStudent,
+    this.previous,
   });
   final _Row route;
   final List<_Row> children;
   final bool requireStudent;
+  final _Row? previous;
 
   @override
   State<_RideRequestDialog> createState() => _RideRequestDialogState();
@@ -1675,6 +1726,7 @@ class _RideRequestDialog extends StatefulWidget {
 
 class _RideRequestDialogState extends State<_RideRequestDialog> {
   int? _pickup, _dropoff, _student;
+  bool _previousStopsUnavailable = false;
   DateTime _date = DateTime.now();
   List<_Row> get _stops => (widget.route['stops'] as List? ?? const [])
       .whereType<Map>()
@@ -1685,8 +1737,21 @@ class _RideRequestDialogState extends State<_RideRequestDialog> {
   void initState() {
     super.initState();
     if (widget.children.isNotEmpty) {
-      _student = widget.children.first['id'] as int;
+      final previousStudent = widget.previous?['passenger_id'];
+      _student = widget.children.any((child) => child['id'] == previousStudent)
+          ? previousStudent as int
+          : widget.children.first['id'] as int;
     }
+    final previousPickup = widget.previous?['boarding_stop_id'];
+    final previousDropoff = widget.previous?['dropoff_stop_id'];
+    if (_stops.any((stop) => stop['id'] == previousPickup)) {
+      _pickup = previousPickup as int;
+      final pickupSequence = _stops.firstWhere((stop) => stop['id'] == _pickup)['sequence'] as int;
+      if (_stops.any((stop) => stop['id'] == previousDropoff && (stop['sequence'] as int) > pickupSequence)) {
+        _dropoff = previousDropoff as int;
+      }
+    }
+    _previousStopsUnavailable = widget.previous != null && (_pickup == null || _dropoff == null);
   }
 
   @override
@@ -1702,12 +1767,17 @@ class _RideRequestDialogState extends State<_RideRequestDialog> {
         .toList();
     return AlertDialog(
       title: Text(
-        'Request ride · ${widget.route['name']?.toString() ?? 'Route'}',
+        '${widget.previous == null ? 'Request ride' : 'Book same route'} · ${widget.route['name']?.toString() ?? 'Route'}',
       ),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_previousStopsUnavailable)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('Previous stops are unavailable. Choose stops on this route.'),
+              ),
             if (widget.requireStudent)
               DropdownButtonFormField<int>(
                 initialValue: _student,
@@ -1747,6 +1817,7 @@ class _RideRequestDialogState extends State<_RideRequestDialog> {
               }),
             ),
             DropdownButtonFormField<int>(
+              key: ValueKey(_pickup),
               initialValue: _dropoff,
               isExpanded: true,
               decoration: const InputDecoration(labelText: 'Drop-off stop'),

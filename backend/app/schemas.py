@@ -45,7 +45,7 @@ class OrganizationMemberSignup(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     email: EmailStr
     password: str = Field(min_length=8)
-    role: Literal["passenger"] = "passenger"
+    role: Literal["passenger", "guardian", "driver"] = "passenger"
     organization_id: int = Field(gt=0)
 
 

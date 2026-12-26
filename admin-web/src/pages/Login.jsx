@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api";
 
-const SUPER_ADMIN_URL = import.meta.env.VITE_SUPER_ADMIN_URL || "http://localhost:5175";
 const ORGANIZATION_ADMIN_URL = import.meta.env.VITE_ORGANIZATION_ADMIN_URL || "http://localhost:5173";
+const GOVAN_WEBSITE_URL = import.meta.env.VITE_GOVAN_WEBSITE_URL || (import.meta.env.DEV
+  ? `${window.location.protocol}//${window.location.hostname}:5500/INDEX.HTML`
+  : `${window.location.origin}/INDEX.HTML`);
 
 export default function Login({ onLoggedIn, portal = "organization" }) {
   const isSuperAdminPortal = portal === "superadmin";
@@ -11,41 +13,14 @@ export default function Login({ onLoggedIn, portal = "organization" }) {
       ? "organization-signup"
       : "login"
   ));
-  const [needsFirstAdmin, setNeedsFirstAdmin] = useState(false);
-  const [bootstrapEnabled, setBootstrapEnabled] = useState(false);
-  const [legacyAdminPresent, setLegacyAdminPresent] = useState(false);
-  const [checkingBootstrap, setCheckingBootstrap] = useState(true);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [bootstrapToken, setBootstrapToken] = useState("");
   const [organizations, setOrganizations] = useState([]);
   const [organizationId, setOrganizationId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    api.getBootstrapStatus()
-      .then((status) => {
-        if (!cancelled) {
-          setNeedsFirstAdmin(status.needs_first_admin);
-          setBootstrapEnabled(status.admin_bootstrap_enabled);
-          setLegacyAdminPresent(Boolean(status.legacy_admin_present));
-          setCheckingBootstrap(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err.message);
-          setCheckingBootstrap(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (mode !== "organization-signup") return undefined;
@@ -96,24 +71,14 @@ export default function Login({ onLoggedIn, portal = "organization" }) {
         onLoggedIn(user);
         return;
       }
-      if (mode === "register") {
-        if (!isSuperAdminPortal || !needsFirstAdmin || !bootstrapEnabled) {
-          throw new Error("Initial Super Admin setup is not available. Contact the server operator.");
-        }
-        await api.bootstrapAdmin({ name, email, password }, bootstrapToken);
-        setMode("login");
-        setNeedsFirstAdmin(false);
-        setBootstrapEnabled(false);
-        setBootstrapToken("");
-      }
       const user = await api.login(email, password);
       if (isSuperAdminPortal && user.role !== "super_admin") {
         api.logout();
         throw new Error("This portal is for Super Admin accounts. Use the Organization Admin Portal to sign in.");
       }
-      if (!isSuperAdminPortal && !["organization_admin", "fleet_manager"].includes(user.role)) {
+      if (!isSuperAdminPortal && !["organization_admin", "fleet_manager", "super_admin"].includes(user.role)) {
         api.logout();
-        throw new Error("This portal is for organization administrators. Use the Super Admin portal for platform management.");
+        throw new Error("This account does not have access to an administrator portal.");
       }
       onLoggedIn(user);
     } catch (err) {
@@ -148,54 +113,22 @@ export default function Login({ onLoggedIn, portal = "organization" }) {
       </div>
       <div className="login-card admin-login-card">
         <div className="login-logo">
-          <img src="/logo.svg" alt="GoVan" />
+          <img src="/logo.png" alt="GoVan" />
           <div className="wordmark">Go<span>Van</span></div>
-          <span className="admin-portal-label">{isSuperAdminPortal ? "SUPER ADMIN PORTAL" : "ORGANIZATION PORTAL"}</span>
+          <span className="admin-portal-label">{isSuperAdminPortal ? "SUPER ADMIN PORTAL" : "ADMIN PORTAL"}</span>
         </div>
         <p className="sub">
           {mode === "login"
             ? isSuperAdminPortal
               ? "Super Admin sign-in for platform-wide organization management."
-              : "Sign in to manage your organization's fleet."
-            : mode === "register"
-              ? "Create the first super administrator account to get started."
-              : "Create an admin account with the contact email from your approved organization application."}
+              : "Sign in to open the dashboard for your administrator account."
+            : "Create an admin account with the contact email from your approved organization application."}
         </p>
-        {isSuperAdminPortal && needsFirstAdmin && bootstrapEnabled && mode !== "organization-signup" && (
-          <div className="tabs auth-tabs">
-            <button
-              type="button"
-              className={`tab ${mode === "login" ? "active" : ""}`}
-              onClick={() => { setError(""); setMode("login"); setBootstrapToken(""); }}
-            >
-              Log in
-            </button>
-            <button
-              type="button"
-              className={`tab ${mode === "register" ? "active" : ""}`}
-              onClick={() => { setError(""); setMode("register"); }}
-            >
-              Create initial Super Admin
-            </button>
-          </div>
-        )}
         <form onSubmit={submit}>
-          {((mode === "register" && needsFirstAdmin && bootstrapEnabled) || mode === "organization-signup") && (
+          {mode === "organization-signup" && (
             <div className="field">
               <label>Full name</label>
               <input value={name} onChange={(event) => setName(event.target.value)} required />
-            </div>
-          )}
-          {mode === "register" && needsFirstAdmin && bootstrapEnabled && (
-            <div className="field">
-              <label>Deployment bootstrap code</label>
-              <input
-                type="password"
-                autoComplete="off"
-                value={bootstrapToken}
-                onChange={(event) => setBootstrapToken(event.target.value)}
-                required
-              />
             </div>
           )}
           {mode === "organization-signup" && (
@@ -240,38 +173,23 @@ export default function Login({ onLoggedIn, portal = "organization" }) {
               ? "Please wait..."
               : mode === "login"
                 ? "Log in"
-                : mode === "register"
-                  ? "Create initial Super Admin"
-                  : "Create organization admin account"}
+              : "Create organization admin account"}
           </button>
         </form>
-        {checkingBootstrap ? (
-          <p className="hint-text" role="status">Checking administrator setup...</p>
-        ) : mode === "organization-signup" ? (
+        {mode === "organization-signup" && (
           <p className="hint-text">Only the contact email on an approved application can create an account. The account is ready to use immediately.</p>
-        ) : isSuperAdminPortal && needsFirstAdmin && legacyAdminPresent ? (
-          <p className="hint-text">A legacy admin account has no portal privileges. Use the out-of-band bootstrap code to create a separate Super Admin; the legacy account will remain unchanged.</p>
-        ) : isSuperAdminPortal && needsFirstAdmin && bootstrapEnabled ? (
-          <p className="hint-text">Use the one-time bootstrap code supplied by the server operator to create the initial Super Admin.</p>
-        ) : isSuperAdminPortal && needsFirstAdmin ? (
-          <p className="hint-text">Initial administrator setup is disabled. The operator must configure GOVAN_ADMIN_BOOTSTRAP_TOKEN.</p>
-        ) : isSuperAdminPortal ? (
-          <p className="hint-text">Use the Super Admin account to manage organizations and access requests.</p>
-        ) : needsFirstAdmin ? (
-          <p className="hint-text">First, set up the Super Admin Portal at <a href={SUPER_ADMIN_URL}>{SUPER_ADMIN_URL}</a>.</p>
-        ) : (
-          <p className="hint-text">Organization Admin accounts are created by the contact listed on an approved organization application.</p>
         )}
         {mode === "organization-signup" ? (
           <p className="auth-switch">Already have access? <a href="/" onClick={returnToLogin}>Back to sign in</a></p>
         ) : isSuperAdminPortal ? (
-          <p className="auth-switch">Organization Admin? <a href={ORGANIZATION_ADMIN_URL}>Sign in here</a></p>
-        ) : (
           <>
-            <p className="auth-switch">Need organization admin access? <a href="?signup=organization-admin" onClick={openOrganizationSignup}>Sign up</a></p>
-            <p className="auth-switch">Super Admin? <a href={`${SUPER_ADMIN_URL}/?tab=organizations`}>Open the separate Super Admin Portal</a></p>
+            <p className="auth-switch">New Super Admin? <a href="/super-admin-signup.html">Sign up</a></p>
+            <p className="auth-switch">Organization Admin? <a href={ORGANIZATION_ADMIN_URL}>Sign in here</a></p>
           </>
+        ) : (
+          <p className="auth-switch">Need organization admin access? <a href="?signup=organization-admin" onClick={openOrganizationSignup}>Sign up</a></p>
         )}
+        <p className="auth-switch"><a href={GOVAN_WEBSITE_URL}>Back to GoVan website</a></p>
       </div>
     </div>
   );

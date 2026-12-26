@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GoVan – Smarter journeys. Safer rides.</title>
 <meta name="description" content="GoVan helps families, transport providers and organizations coordinate safer school journeys.">
-<link rel="icon" type="image/svg+xml" href="assets/govan_logo.svg">
+<link rel="icon" type="image/png" href="assets/govan_logo.png">
 <script src="config.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,13 +44,19 @@ header{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.86);backdro
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:1.25rem}
 .brand img{height:36px;width:36px;border-radius:10px;object-fit:cover}
 .links{display:flex;gap:28px;font-size:.9rem;font-weight:500;color:var(--body)}
+.links a{position:relative;transition:color .15s,font-weight .15s}
 .links a:hover{color:var(--primary)}
+.links a.active{color:var(--primary-dark);font-weight:700}
+.links a.active::after{content:"";position:absolute;left:0;right:0;bottom:-10px;height:2px;border-radius:2px;background:var(--primary)}
 
 /* hero */
 .hero{background:var(--grad);padding:72px 0 88px;overflow:hidden}
 .hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center}
 .hero p.lead{font-size:1.1rem;max-width:34em;margin:20px 0 32px}
 .cta{display:flex;flex-wrap:wrap;gap:12px}
+.portal-access{display:flex;flex-wrap:wrap;align-items:center;gap:7px 11px;margin-top:15px;font-size:.82rem;font-weight:500}
+.portal-access a{color:var(--primary-dark);text-decoration:underline;text-underline-offset:3px}
+.portal-access a:hover{color:var(--ink)}
 .note{font-size:.82rem;margin-top:14px}
 
 /* phone mock */
@@ -127,8 +133,9 @@ header{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.86);backdro
 .info a{color:var(--primary);font-weight:500}
 form{display:grid;gap:14px}
 label{font-size:.82rem;font-weight:500;display:grid;gap:6px}
-input,textarea{font:inherit;font-size:.93rem;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--field);color:var(--ink)}
-input:focus,textarea:focus{outline:2px solid var(--primary);border-color:transparent;background:#fff}
+input,textarea,select{font:inherit;font-size:.93rem;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--field);color:var(--ink)}
+select{appearance:none;width:100%;padding-right:42px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%235b6783' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--primary);border-color:transparent;background-color:#fff}
 textarea{min-height:96px;resize:vertical}
 
 footer{border-top:1px solid var(--line);padding:28px 0;font-size:.85rem;color:var(--body)}
@@ -167,8 +174,8 @@ footer nav{display:flex;gap:20px}
   </div>
 </header>
 
-<main id="top">
-<div class="hero">
+<main>
+<div class="hero" id="top">
   <img id="heroImg" class="hero-bg" alt="">
   <div class="wrap">
     <div>
@@ -178,6 +185,11 @@ footer nav{display:flex;gap:20px}
         <a class="btn btn-fill" data-link="enroll" href="./enroll.html">Enroll Organization</a>
         <a class="btn btn-line" href="#download">Get the App</a>
       </div>
+      <nav class="portal-access" aria-label="Administrator access">
+        <a data-portal="admin-signin" href="http://localhost:5173/">Sign in</a>
+        <span aria-hidden="true">·</span>
+        <a data-portal="admin-signup" href="http://localhost:5173/?signup=organization-admin">Sign up</a>
+      </nav>
     </div>
     <div class="visual" id="visual">
       <div class="phone" aria-hidden="true"><div class="screen">
@@ -223,9 +235,9 @@ footer nav{display:flex;gap:20px}
   </div>
 </section>
 
-<section id="organizations">
+<section id="how-it-works">
   <div class="wrap">
-    <div class="head" id="how-it-works">
+    <div class="head">
       <h2>Bring GoVan to your school or organization</h2>
       <p>Getting started takes three steps.</p>
     </div>
@@ -238,8 +250,8 @@ footer nav{display:flex;gap:20px}
   </div>
 </section>
 
-<section class="enroll-section" id="enroll">
-  <div class="wrap">
+<section class="enroll-section" id="organizations">
+  <div class="wrap" id="enroll">
     <div class="head">
       <h2>Enroll your organization</h2>
       <p>Verify the contact email first. A Super Admin reviews and approves or rejects the application. If approved, a Super Admin provisions the Organization Admin account and sends a single-use activation link; the contact sets a password before portal access.</p>
@@ -252,13 +264,17 @@ footer nav{display:flex;gap:20px}
             <select name="organization_type" required>
               <option value="">Choose a type</option>
               <option value="school">School</option>
+              <option value="college">College</option>
               <option value="university">University</option>
+              <option value="office">Office</option>
+              <option value="university_office">University / Office</option>
               <option value="company">Company</option>
               <option value="fleet_owner">Fleet owner</option>
+              <option value="other">Other</option>
             </select>
           </label>
-          <label>Contact person<input name="contact_person_name" required minlength="2" maxlength="160" autocomplete="name"></label>
-          <label>Contact email<input name="contact_email" type="email" required maxlength="320" autocomplete="email"></label>
+          <label>Contact person<input name="contact_person_name" required minlength="2" maxlength="160" autocomplete="name" placeholder="Ali"></label>
+          <label>Contact email<input name="contact_email" type="email" required maxlength="320" autocomplete="email" placeholder="ali@gmail.com" pattern="[^\s@]+@[^\s@]+\.[^\s@]+"></label>
           <label>Contact phone<input name="contact_phone" type="tel" required minlength="7" maxlength="32" autocomplete="tel" placeholder="+92 300 1234567"></label>
           <label>City<input name="city" required minlength="2" maxlength="120" autocomplete="address-level2"></label>
           <label class="wide">Address<input name="address" required minlength="5" maxlength="500" autocomplete="street-address"></label>
@@ -316,19 +332,49 @@ footer nav{display:flex;gap:20px}
 <script>
 /* ============ EDIT THESE ============ */
 const CONFIG = {
-  logo: "assets/govan_logo.svg",          // GoVan logo from admin-web/public
+  logo: "assets/govan_logo.png",
   heroImage: "assets/hero-bus.png",        // bus photo; if missing, the phone mockup shows instead
   heroAlt: "A school bus on its morning route",
   apiBaseUrl: window.GOVAN_CONFIG?.apiBaseUrl || "http://127.0.0.1:8000",
   privacyUrl: "#", termsUrl: "#",
   playStoreUrl: "",                        // leave empty = “Not yet published”
   appStoreUrl: "",                         // paste real link when live
-  contactEmail: "hello@your-domain.com",
+  contactEmail: "govan@your-domain.com",
   contactPhone: "+92 000 0000000",
   city: "Lahore, Pakistan"
 };
 /* ==================================== */
 const $ = s => document.querySelector(s), $$ = s => document.querySelectorAll(s);
+const mainNavLinks = [...$$(".links a")];
+function setActiveNav(targetId) {
+  mainNavLinks.forEach(link => {
+    const active = link.hash === `#${targetId}`;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "location");
+    else link.removeAttribute("aria-current");
+  });
+}
+mainNavLinks.forEach(link => link.addEventListener("click", () => setActiveNav(link.hash.slice(1))));
+const navTargets = mainNavLinks
+  .map(link => $(link.hash))
+  .filter(Boolean)
+  .sort((a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+function updateActiveNavOnScroll() {
+  const headerBottom = $("header").getBoundingClientRect().bottom + 8;
+  const reached = navTargets.filter(target => target.getBoundingClientRect().top <= headerBottom);
+  setActiveNav(reached.at(-1)?.id || "top");
+}
+let navScrollPending = false;
+window.addEventListener("scroll", () => {
+  if (navScrollPending) return;
+  navScrollPending = true;
+  requestAnimationFrame(() => {
+    updateActiveNavOnScroll();
+    navScrollPending = false;
+  });
+}, { passive: true });
+window.addEventListener("hashchange", updateActiveNavOnScroll);
+updateActiveNavOnScroll();
 const logo = $("#logo");
 logo.src = CONFIG.logo;
 logo.onerror = () => logo.remove();
@@ -343,6 +389,13 @@ if (CONFIG.heroImage) {
 const map = {privacy: CONFIG.privacyUrl, terms: CONFIG.termsUrl};
 $$("[data-link]").forEach(a => a.href = map[a.dataset.link] || "#");
 $$('[data-link="enroll"]').forEach(a => a.href = "./enroll.html");
+const portalHost = window.location.hostname || "localhost";
+const portalProtocol = window.location.protocol === "https:" ? "https:" : "http:";
+const portalUrls = {
+  "admin-signin": `${portalProtocol}//${portalHost}:5173/`,
+  "admin-signup": `${portalProtocol}//${portalHost}:5173/?signup=organization-admin`,
+};
+$$('[data-portal]').forEach(a => { a.href = portalUrls[a.dataset.portal] || a.href; });
 
 const stores = {android: [CONFIG.playStoreUrl, "Google Play"], ios: [CONFIG.appStoreUrl, "App Store"]};
 $$("[data-store]").forEach(a => {
@@ -362,6 +415,14 @@ $("#form").addEventListener("submit", e => {
   const body = `Name: ${d.name}\nEmail: ${d.email}\nOrganization: ${d.org}\n\n${d.msg}`;
   location.href = `mailto:${CONFIG.contactEmail}?subject=${encodeURIComponent("GoVan enquiry")}&body=${encodeURIComponent(body)}`;
 });
+
+const contactEmailField = document.querySelector('#enrollForm [name="contact_email"]');
+contactEmailField.addEventListener("invalid", () => {
+  if (contactEmailField.value) {
+    contactEmailField.setCustomValidity("Enter a valid email address, such as ali@gmail.com.");
+  }
+});
+contactEmailField.addEventListener("input", () => contactEmailField.setCustomValidity(""));
 
 $("#enrollForm").addEventListener("submit", async e => {
   e.preventDefault();
