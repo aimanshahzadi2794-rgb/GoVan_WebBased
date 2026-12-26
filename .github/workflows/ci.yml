@@ -2,15 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, govan-development]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, govan-development]
 
 jobs:
 
-  # backend:
-  #   name: Backend (pytest)
-  #   runs-on: ubuntu-latest
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
 
     defaults:
       run:
@@ -27,7 +27,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements.txt pytest
 
       - name: Run tests
         run: python -m pytest tests/ -v
